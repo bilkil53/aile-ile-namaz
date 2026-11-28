@@ -1,1 +1,1 @@
-Her oturumda önce `bilkil53/aile-ile-namaz-dev-and-admin` (main) deposunu ekle (add_repo), klonla ve oradaki `CLAUDE.md` kurallarını uygula; özetin (`ajanlar/00-lider-ozet.md`) ne zaman okunacağı orada yazılı. Kurallar yalnız orada.
+Her oturumda önce `bilkil53/aile-ile-namaz-dev-and-admin` (main) deposunu ekle (add_repo), klonla ve oradaki `CLAUDE.md` kurallarını uygula; özetin ne zaman okunacağı orada yazılı. Kurallar yalnız orada.
