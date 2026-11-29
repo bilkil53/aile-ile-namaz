@@ -1,5 +1,3 @@
 {
-  "min_build": 0,
-  "move_to": { "stable": "https://bilkil53.github.io/aile-ile-namaz/indir" },
-  "move_below": { "stable": 22 }
+  "min_build": 0
 }
