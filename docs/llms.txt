@@ -14,7 +14,7 @@
 - Bireysel kullanım ücretsizdir. Aile Pro isteğe bağlıdır: aile reisinin alması havuzdaki herkesi (en çok 5 kişi) Pro yapar; fiyat ve koşullar satın almadan önce uygulamada gösterilir.
 
 ## Dağıtım
-- Android için hazır: https://github.com/bilkil53/aile-ile-namaz/releases/latest
+- Android için hazır: https://bilkil53.github.io/aile-ile-namaz/indir
 - iPhone sürümü yok.
 
 ## Gizlilik
