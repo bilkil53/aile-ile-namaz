@@ -4,13 +4,25 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test('Yeniden kurarken yalnızca hatırlatma kimlikleri iptal edilir', () {
-    for (final id in [1, 50, 99, 100, 109, 199, 300, 345, 399]) {
+    for (final id in [1, 50, 99, 100, 109, 199, 200, 249, 300, 345, 399]) {
       expect(Notifications.isManagedId(id), isTrue, reason: '$id');
     }
-    // 900: "5 vaktin hepsini kıldın"; 9100+: rozet; 0 / büyük sayılar: aile bildirimi; 200–299 ayrılmış değil
-    for (final id in [0, 200, 299, 400, 900, 9100, 123456]) {
+    // 900: "5 vaktin hepsini kıldın"; 9100+: rozet; 0 / büyük sayılar: aile bildirimi; 250–299 ayrılmış değil
+    for (final id in [0, 250, 299, 400, 900, 9100, 123456]) {
       expect(Notifications.isManagedId(id), isFalse, reason: '$id');
     }
+  });
+
+  test('"Kıldın mı?" kimlikleri 10 günlük pencerede çakışmaz ve yönetilen aralıktadır', () {
+    final ids = <int>{};
+    for (var d = 0; d < 10; d++) {
+      for (var i = 0; i < 5; i++) {
+        final id = Notifications.followUpId(DateTime(2026, 12, 28).add(Duration(days: d)), i); // yıl sonu dahil
+        expect(Notifications.isManagedId(id), isTrue, reason: '$id');
+        ids.add(id);
+      }
+    }
+    expect(ids.length, 50);
   });
 
   test('Vakit saati doğrulaması: bozuk değer alarm planına girmez', () {

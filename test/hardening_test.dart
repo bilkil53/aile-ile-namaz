@@ -40,13 +40,13 @@ void main() {
     expect(UpdateChecker.parseMoveUrl('{"move_to": {"demo": "$site"}}', 'demo'), site);
     expect(UpdateChecker.parseMoveUrl('{"move_to": {"stable": "$play"}}', 'stable'), play);
     expect(UpdateChecker.parseMoveUrl('{"move_to": {"demo": "$site"}}', 'stable'), isNull); // diğer kanal etkilenmez
-    expect(UpdateChecker.parseMoveUrl('{"min_build": 0}', 'stable'), isNull);
-    expect(UpdateChecker.parseMoveUrl('{"move_to": {"stable": "http://bilkil53.github.io/"}}', 'stable'), isNull);
-    expect(UpdateChecker.parseMoveUrl('{"move_to": {"stable": "https://evil.example/"}}', 'stable'), isNull);
-    expect(UpdateChecker.parseMoveUrl('{"move_to": {"stable": ""}}', 'stable'), isNull);
-    expect(UpdateChecker.parseMoveUrl('{"move_to": "$site"}', 'stable'), isNull);
-    expect(UpdateChecker.parseMoveUrl('<html>404</html>', 'stable'), isNull);
-    expect(UpdateChecker.parseMoveUrl('', 'stable'), isNull);
+    expect(UpdateChecker.parseMoveUrl('{"min_build": 0}', 'demo'), isNull);
+    expect(UpdateChecker.parseMoveUrl('{"move_to": {"demo": "http://bilkil53.github.io/"}}', 'demo'), isNull);
+    expect(UpdateChecker.parseMoveUrl('{"move_to": {"demo": "https://evil.example/"}}', 'demo'), isNull);
+    expect(UpdateChecker.parseMoveUrl('{"move_to": {"demo": ""}}', 'demo'), isNull);
+    expect(UpdateChecker.parseMoveUrl('{"move_to": "$site"}', 'demo'), isNull);
+    expect(UpdateChecker.parseMoveUrl('<html>404</html>', 'demo'), isNull);
+    expect(UpdateChecker.parseMoveUrl('', 'demo'), isNull);
   });
 
   test('Yönlendirme sınırı: yoksa herkes, varsa yalnız eski derlemeler; bozuksa kimse', () {
@@ -106,5 +106,22 @@ void main() {
     for (final x in markers) {
       expect(src.contains(x), isTrue, reason: 'denetim yazısı kodda yok: $x');
     }
+  });
+
+  test('Sürüm notları: yalnız "What\'s new" maddeleri, dile göre; bölüm yoksa ilk satır', () {
+    const body = 'Bu güncellemede: Hatırlatma · Kıble\n\n## ✨ Yenilikler · What\'s new\n'
+        '- 🔔 Namazını kıldın mı? hatırlatması | "Did you pray?" reminder\n'
+        '- Kıble düzeltildi | Qibla fixed\n'
+        '- 🧭 Yalnız Türkçe\n\n'
+        '🕯️ Sabit özellik listesi\n## 🌟 Kullanıcı için\n- liste maddesi | list item\n';
+    expect(UpdateChecker.notesOf(body, en: false),
+        ['🔔 Namazını kıldın mı? hatırlatması', 'Kıble düzeltildi', '🧭 Yalnız Türkçe']);
+    expect(UpdateChecker.notesOf(body, en: true), ['🔔 "Did you pray?" reminder', 'Qibla fixed', '🧭 Yalnız Türkçe']);
+    expect(UpdateChecker.notesOf('🕯️ Eski yayın ilk satırı\n\n## 🌟 Kullanıcı için\n- x', en: false),
+        ['🕯️ Eski yayın ilk satırı']);
+    expect(UpdateChecker.notesOf('', en: false), isEmpty);
+    expect(UpdateChecker.notesOf(null, en: true), isEmpty);
+    expect(UpdateChecker.splitLead('🔔 Metin'), ('🔔', 'Metin'));
+    expect(UpdateChecker.splitLead('Metin'), ('', 'Metin'));
   });
 }

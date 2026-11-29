@@ -9,6 +9,7 @@ import 'data_export.dart';
 import 'lang.dart';
 import 'local_store.dart';
 import 'log.dart';
+import 'notifications.dart';
 import 'settings.dart';
 import 'sync_logic.dart';
 import 'models.dart';
@@ -35,6 +36,12 @@ class Repo {
         .select('id, name, owner_id, invite_code')
         .order('created_at');
     return rows.map<Pool>((r) => Pool.fromMap(r)).toList();
+  }
+
+  /// Bireysel mod (Aile ekranındaki "Bireysel Mod"): havuzu yok ya da havuzunda tek kişi.
+  static Future<bool> isSolo() async {
+    final pools = await myPools();
+    return pools.isEmpty || (await members(pools.first.id)).length <= 1;
   }
 
   /// Geçersiz kodda false döner. Başarılıysa yöneticiye istek gitmiş olur.
@@ -146,10 +153,10 @@ class Repo {
     if (isGuest) return true;
     try {
       final pools = await myPools().timeout(const Duration(seconds: 6));
-      if (pools.isEmpty) return true;
-      final me = (await members(pools.first.id).timeout(const Duration(seconds: 6)))
-          .where((m) => m.userId == myId)
-          .firstOrNull;
+      if (pools.isEmpty) return AppSettings.prefs.getString('cuma.myGender') == 'f'; // bireysel: kendi beyanı
+      final ms = await members(pools.first.id).timeout(const Duration(seconds: 6));
+      if (ms.length <= 1) return AppSettings.prefs.getString('cuma.myGender') == 'f'; // bireysel mod: kendi beyanı
+      final me = ms.where((m) => m.userId == myId).firstOrNull;
       return me == null || canBeExcused(me.roleTitle, me.icon, me.gender);
     } catch (_) {
       // Çevrimdışı: reisin belirlediği son bilinen cinsiyet (Cuma uyarısı için saklanır).
@@ -285,6 +292,7 @@ class Repo {
     await LocalStore.setPrayer(day, key, status);
     CumaReminder.onMarked(day, key, status); // erkeklere peş peşe 3. Cuma uyarısı
     AllPrayed.onMarked(uid: myId, day: day, today: todayStr(), status: status); // 5 vakit tamam: teşvik
+    if (day == todayStr() && status == PrayerStatus.prayed) unawaited(Notifications.cancelFollowUp(DateTime.now(), key)); // "kıldın mı?" gitmesin
     await LocalStore.enqueue({'t': 'prayer', 'date': day, 'key': key, 'status': status.code});
     final id = '$day|$key';
     if (day == todayStr()) _pendingAnnounce.add(id);

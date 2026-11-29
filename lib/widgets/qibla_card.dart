@@ -11,17 +11,19 @@ import '../settings.dart';
 import '../theme.dart';
 import 'qibla_map_screen.dart';
 
-enum CompassIssue { none, interference, unstable, mismatch }
+enum CompassIssue { none, tilted, interference, uncalibrated, unstable }
 
 /// Pusula ölçümüne güvenilir mi?
+/// [tilt]: telefonun yatayla açısı (derece); 60°'yi geçince (dik tutulunca) yön hesabı bozulur.
 /// [field]: manyetik alan gücü (µT); Dünya'nın alanı 25–65 µT, dışı metal/mıknatıs demektir.
+/// [accuracy]: Android'in manyetometre kalibrasyon durumu (0 güvenilmez, 1 düşük, 2 orta, 3 yüksek; null bilinmiyor).
 /// [recent]: son yönler; dağınıksa telefon hareket ediyor ya da ölçüm titriyor.
-/// [fused]: Android birleşik yön sensörü (aynı kuzey düzeltmesiyle); 5°'den fazla ayrışırsa kalibrasyon gerekir.
 @visibleForTesting
-CompassIssue compassIssue({required double field, required List<double> recent, required double heading, double? fused}) {
+CompassIssue compassIssue({required double field, required List<double> recent, int? accuracy, double tilt = 0}) {
+  if (tilt > 60) return CompassIssue.tilted;
   if (field < 20 || field > 70) return CompassIssue.interference;
+  if (accuracy != null && accuracy >= 0 && accuracy <= 1) return CompassIssue.uncalibrated;
   if (recent.length >= 5 && headingSpread(recent) > 5) return CompassIssue.unstable;
-  if (fused != null && (((heading - fused + 540) % 360) - 180).abs() > 5) return CompassIssue.mismatch;
   return CompassIssue.none;
 }
 
@@ -38,8 +40,9 @@ double headingSpread(List<double> hs) {
   return math.sqrt(-2 * math.log(r)) * 180 / math.pi;
 }
 
-/// Kıble pusulası: ivme + manyetik sensörden telefonun yönünü hesaplar, Android'in birleşik yön
-/// sensörüyle teyit eder. Sensörler sadece kart açıkken dinlenir (pil dostu).
+/// Kıble pusulası: yönü Android'in birleşik yön sensöründen (jiroskop + manyetometre) alır; sensör
+/// yoksa ivme + manyetik sensörden hesaplar. Kalibrasyon uyarısı Android'in bildirdiği manyetometre
+/// doğruluğundan gelir. Sensörler sadece kart açıkken dinlenir (pil dostu).
 class QiblaCard extends StatefulWidget {
   const QiblaCard({super.key});
 
@@ -58,8 +61,15 @@ class _QiblaCardState extends State<QiblaCard> {
   bool _aligned = false; // histerezis: ±3°'de yanar, ±4° dışında söner
   static const _fusedCh = EventChannel('aile/heading');
   StreamSubscription<dynamic>? _fusedSub;
-  double? _fused; // birleşik yön sensörü (manyetik kuzeye göre); cihazda yoksa null
+  bool _fused = false; // birleşik yön sensörü veri gönderiyor mu? (gönderiyorsa yön yalnız ondan alınır)
+  int? _accuracy; // manyetometre kalibrasyon durumu (Android); bilinmiyorsa null
   double _field = 0; // manyetik alan gücü (µT)
+
+  /// Telefonun yatayla açısı (derece): 0 düz, 90 dik.
+  double get _tilt {
+    final n = math.sqrt(_g[0] * _g[0] + _g[1] * _g[1] + _g[2] * _g[2]);
+    return n == 0 ? 0 : math.acos((_g[2] / n).clamp(-1.0, 1.0)) * 180 / math.pi;
+  }
 
   /// Son 10 yönün dairesel ortalaması (sin/cos ortalanır; 359°→0° geçişinde bozulmaz).
   double _smooth(double h) {
@@ -88,12 +98,22 @@ class _QiblaCardState extends State<QiblaCard> {
       final m = _m;
       final mm = _m = m == null ? [e.x, e.y, e.z] : [m[0] * 0.8 + e.x * 0.2, m[1] * 0.8 + e.y * 0.2, m[2] * 0.8 + e.z * 0.2];
       _field = math.sqrt(mm[0] * mm[0] + mm[1] * mm[1] + mm[2] * mm[2]);
+      if (_fused) return; // yön birleşik sensörden geliyor
       final h = _azimuth(_g, mm);
       if (h != null && mounted) setState(() => _heading = _smooth((h + _declination(AppSettings.lat, AppSettings.lng) + 360) % 360));
     });
     _fusedSub = _fusedCh.receiveBroadcastStream().listen(
-      (v) => _fused = (v as num).toDouble(),
-      onError: (_) => _fused = null, // sensör yok: yalnız alan ve kararlılık kontrolü
+      (v) {
+        if (v is! Map || !mounted) return;
+        final a = v['a'], h = v['h'];
+        if (a is int) setState(() => _accuracy = a);
+        if (h is num) {
+          if (!_fused) _recent.clear(); // ham hesaptan kalan yönler birleşik sensörün ortalamasına karışmasın
+          _fused = true;
+          setState(() => _heading = _smooth((h.toDouble() + _declination(AppSettings.lat, AppSettings.lng) + 360) % 360));
+        }
+      },
+      onError: (_) {}, // kanal yoksa yön ham hesaptan gelir, kalibrasyon durumu bilinmez
     );
   }
 
@@ -106,7 +126,8 @@ class _QiblaCardState extends State<QiblaCard> {
     _fusedSub = null;
     // Önceki açılıştan kalan yön ve süzgeç değerleri yeni ölçümü saptırmasın
     _heading = null;
-    _fused = null;
+    _fused = false;
+    _accuracy = null;
     _m = null;
     _g = [0, 0, 9.8];
     _field = 0;
@@ -154,15 +175,7 @@ class _QiblaCardState extends State<QiblaCard> {
     } else if (diff.abs() > 4) {
       _aligned = false;
     }
-    final fused = _fused;
-    final issue = heading == null
-        ? CompassIssue.none
-        : compassIssue(
-            field: _field,
-            recent: _recent,
-            heading: heading,
-            fused: fused == null ? null : (fused + _declination(AppSettings.lat, AppSettings.lng) + 360) % 360,
-          );
+    final issue = heading == null ? CompassIssue.none : compassIssue(field: _field, recent: _recent, accuracy: _accuracy, tilt: _tilt);
     final aligned = _aligned && issue == CompassIssue.none;
 
     // Material: ListTile dokunma efekti kartın üstünde görünsün (Container arka planı onu gizliyordu)
@@ -220,11 +233,11 @@ class _QiblaCardState extends State<QiblaCard> {
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Text(
-                      heading == null
+                      heading == null || issue == CompassIssue.tilted
                           ? t('Telefonu düz tut.', 'Hold the phone flat.')
                           : issue == CompassIssue.interference
                               ? t('Yakında metal ya da mıknatıs var. Uzaklaş.', 'Metal or a magnet is nearby. Move away.')
-                          : issue == CompassIssue.mismatch
+                          : issue == CompassIssue.uncalibrated
                               ? t('Pusula kalibre değil. Telefonu havada 8 çizerek çevir.', 'Compass not calibrated. Move the phone in a figure 8.')
                           : aligned
                               ? t('Kıble yönündesin ✓', 'You are facing the qibla ✓')

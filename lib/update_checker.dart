@@ -14,6 +14,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'lang.dart';
 import 'log.dart';
+import 'theme.dart';
 
 /// Güncelleme iki kanaldan yapılır (derlemede `--dart-define=STORE=` ile seçilir):
 /// - `github` (varsayılan): GitHub Releases'taki son APK uygulama içinde indirilir, Android kurulum ekranı açılır.
@@ -63,9 +64,9 @@ class UpdateChecker {
     }
   }
 
-  /// Uygulama taşındıysa (ör. Google Play) bu kanalın yeni adresi: docs/app.json →
-  /// `"move_to": {"stable": url, "demo": url}`. Yalnız https ve bilinen alan adı kabul edilir;
-  /// bozuk ya da eksik veri yönlendirmez.
+  /// Uygulama başka yere taşındıysa (ör. Google Play) bu kanalın yeni adresi: docs/app.json
+  /// `"move_to": {"stable": "...", "demo": "..."}`. Varsa kapatılamayan "taşındı" penceresi açılır.
+  /// Yalnız https ve bilinen alan adları kabul edilir; bozuk/eksik veride null (yönlendirme yok).
   @visibleForTesting
   static String? parseMoveUrl(String body, String channel) {
     try {
@@ -165,8 +166,39 @@ class UpdateChecker {
     final tag = body['tag_name'] as String? ?? '';
     final n = buildOfTag(tag);
     if (n > 0 && !isDemo) _tag = tag;
-    final notes = ((body['body'] as String?) ?? '').split('\n').first.trim();
-    return (n, notes);
+    return (n, notesOf(body['body'] as String?).join('\n'));
+  }
+
+  /// Yayın açıklamasındaki "What's new" maddeleri. Derleme bunları YENILIKLER.md'den yazar:
+  /// `- 🔔 Türkçe metin | English text` (İngilizcede baştaki simge Türkçe kısımdan alınır).
+  /// Bölüm yoksa (eski yayınlar) açıklamanın ilk satırı tek madde olur.
+  static List<String> notesOf(String? body, {bool? en}) {
+    final lines = (body ?? '').split('\n');
+    final items = <String>[];
+    var inList = false;
+    for (final raw in lines) {
+      final l = raw.trim();
+      if (l.startsWith('#') || l == '---') {
+        if (inList) break;
+        inList = l.startsWith('## ') && l.contains("What's new");
+        continue;
+      }
+      if (!inList || !l.startsWith('- ')) continue;
+      final parts = l.substring(2).split(' | ');
+      final (lead, tr) = splitLead(parts[0].trim());
+      final useEn = (en ?? Lang.isEn) && parts.length > 1 && parts[1].trim().isNotEmpty;
+      final text = useEn ? parts[1].trim() : tr;
+      if (text.isNotEmpty) items.add(lead.isEmpty ? text : '$lead $text');
+    }
+    if (items.isEmpty && lines.first.trim().isNotEmpty) items.add(lines.first.trim());
+    return items;
+  }
+
+  /// Maddenin başındaki simge (emoji) ve metin. Harf/rakamla başlıyorsa simge yok.
+  static (String, String) splitLead(String s) {
+    final c = s.characters;
+    if (c.isEmpty || RegExp(r'''^[\p{L}\p{N}"'“(*]''', unicode: true).hasMatch(c.first)) return ('', s);
+    return (c.first, c.skip(1).toString().trim());
   }
 
   /// İndirme adresinden GitHub API'deki dosyanın SHA-256 değeri ("digest": "sha256:…"). Yoksa null.
@@ -260,35 +292,24 @@ class UpdateChecker {
     }
     try {
       final config = await _fetchConfig() ?? '';
-      // Uygulama taşındıysa (Play'e çıkış) kapatılamayan pencere: düğme yeni adresi açar, pencere kalır.
-      final info = await PackageInfo.fromPlatform();
-      final current = buildOf(info.buildNumber);
+      // Uygulama taşındıysa (Play): güncelleme yerine yeni adrese yönlendiren, kapatılamayan pencere
       final moveUrl = parseMoveUrl(config, channel);
-      if (moveUrl != null && current < parseMoveBelow(config, channel)) {
+      if (moveUrl != null && await currentBuild() < parseMoveBelow(config, channel)) {
         if (!context.mounted) return;
-        await showDialog<void>(
+        await showModalBottomSheet<void>(
           context: context,
-          barrierDismissible: false,
+          isScrollControlled: true,
+          isDismissible: false,
+          enableDrag: false,
+          backgroundColor: Colors.transparent,
           builder: (ctx) => PopScope(
-            canPop: false,
-            child: AlertDialog(
-              scrollable: true,
-              title: Text(t('Uygulama taşındı', 'The app has moved')),
-              content: Text(t(
-                  'Aile ile Namaz artık Google Play\'de. Güncellemeler bundan sonra oradan gelecek. Devam etmek için yeni sürümü kur.',
-                  'Aile ile Namaz is now on Google Play. Updates will come from there from now on. Install the new version to continue.')),
-              actions: [
-                FilledButton.icon(
-                  onPressed: () => launchUrl(Uri.parse(moveUrl), mode: LaunchMode.externalApplication),
-                  icon: const Icon(Icons.open_in_new),
-                  label: Text(t('Yeni sürümü kur', 'Install the new version')),
-                ),
-              ],
-            ),
-          ),
+              canPop: false, child: _UpdateSheet(tag: '', notes: const [], forced: true, moveUrl: moveUrl)),
         );
         return;
       }
+
+      final info = await PackageInfo.fromPlatform();
+      final current = buildOf(info.buildNumber);
 
       final body = await _fetchLatest();
       if (body == null) return;
@@ -298,40 +319,17 @@ class UpdateChecker {
       if (latest > 0 && !isDemo) _tag = tag;
       if (latest <= current) return;
 
-      final notes = ((body['body'] as String?) ?? '').split('\n').first.trim();
+      final notes = notesOf(body['body'] as String?);
       // Bu sürüm artık desteklenmiyorsa (ör. gizlilik metni / güvenlik değişikliği) "Sonra" gösterilmez
       final forced = current < parseMinBuild(config);
       if (!context.mounted) return;
-      final ok = await showDialog<bool>(
+      final ok = await showModalBottomSheet<bool>(
         context: context,
-        barrierDismissible: !forced,
-        builder: (ctx) => PopScope(
-          canPop: !forced,
-          child: AlertDialog(
-            scrollable: true, // küçük ekran / büyük yazıda taşmasın
-            title: Text(forced
-                ? t('Güncelleme gerekli', 'Update required')
-                : t('Yeni güncelleme var', 'New update available')),
-            content: Text(
-              (forced
-                      ? t('Bu sürüm artık desteklenmiyor. Devam etmek için uygulamayı güncelle.',
-                          'This version is no longer supported. Please update the app to continue.')
-                      : t('Aile ile Namaz için yeni bir güncelleme hazır.', 'A new update for Aile ile Namaz is ready.')) +
-                  (notes.isNotEmpty ? '\n\n$notes' : ''),
-            ),
-            actions: [
-              if (!forced)
-                TextButton(
-                  onPressed: () => Navigator.pop(ctx, false),
-                  child: Text(t('Sonra', 'Later')),
-                ),
-              FilledButton(
-                onPressed: () => Navigator.pop(ctx, true),
-                child: Text(t('Güncelle', 'Update')),
-              ),
-            ],
-          ),
-        ),
+        isScrollControlled: true, // küçük ekran / büyük yazıda kart yüksekliği içerikle sınırlı kalsın
+        isDismissible: !forced,
+        enableDrag: !forced,
+        backgroundColor: Colors.transparent,
+        builder: (ctx) => PopScope(canPop: !forced, child: _UpdateSheet(tag: tag, notes: notes, forced: forced)),
       );
       if (ok == true && context.mounted) {
         await _downloadAndInstall(context, latest);
@@ -481,5 +479,177 @@ class UpdateChecker {
     } finally {
       progress.dispose();
     }
+  }
+}
+
+/// "Yeni güncelleme var" kartı: alttan açılır; sürüm rozeti ve madde madde yenilikler.
+class _UpdateSheet extends StatelessWidget {
+  const _UpdateSheet({required this.tag, required this.notes, required this.forced, this.moveUrl});
+
+  final String tag;
+  final List<String> notes;
+  final bool forced;
+
+  /// Doluysa uygulama taşındı: notlar yerine açıklama, düğme bu adresi açar, pencere kapanmaz.
+  final String? moveUrl;
+
+  @override
+  Widget build(BuildContext context) {
+    final items = notes.isEmpty ? [t('Hata düzeltmeleri ve iyileştirmeler', 'Bug fixes and improvements')] : notes;
+    return SafeArea(
+      top: false,
+      child: Container(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.85),
+        decoration: const BoxDecoration(
+          color: AppColors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Container(
+            padding: const EdgeInsets.fromLTRB(20, 10, 20, 18),
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                colors: [AppColors.emeraldLight, AppColors.emeraldDark],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+            ),
+            child: Column(children: [
+              Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: forced ? 0 : 0.4),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(children: [
+                Container(
+                  width: 48,
+                  height: 48,
+                  decoration: const BoxDecoration(color: AppColors.goldContainer, shape: BoxShape.circle),
+                  child: Icon(forced ? Icons.priority_high_rounded : Icons.auto_awesome, color: AppColors.gold, size: 26),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(
+                      moveUrl != null
+                          ? t('Uygulama taşındı', 'The app has moved')
+                          : forced
+                              ? t('Güncelleme gerekli', 'Update required')
+                              : t('Yeni güncelleme var', 'New update available'),
+                      style: const TextStyle(color: AppColors.white, fontSize: 18, fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(height: 2),
+                    const Text('Aile ile Namaz',
+                        style: TextStyle(color: AppColors.onCardMuted, fontSize: 12.5)),
+                  ]),
+                ),
+                if (tag.isNotEmpty)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: AppColors.goldContainer,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: AppColors.gold),
+                    ),
+                    child: Text(tag,
+                        style: const TextStyle(color: Color(0xFF78350F), fontSize: 12, fontWeight: FontWeight.bold)),
+                  ),
+              ]),
+            ]),
+          ),
+          Flexible(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                if (forced)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 14),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(color: AppColors.goldContainer, borderRadius: BorderRadius.circular(12)),
+                    child: Text(
+                      moveUrl != null
+                          ? t('Aile ile Namaz artık Google Play\'de. Güncellemeler bundan sonra oradan gelecek. '
+                              'Devam etmek için yeni sürümü kur.',
+                              'Aile ile Namaz is now on Google Play. Future updates will come from there. '
+                              'Please install the new version to continue.')
+                          : t('Bu sürüm artık desteklenmiyor. Devam etmek için uygulamayı güncelle.',
+                              'This version is no longer supported. Please update the app to continue.'),
+                      style: const TextStyle(color: Color(0xFF78350F), fontSize: 13, height: 1.35),
+                    ),
+                  ),
+                if (moveUrl == null) ...[
+                  Text(t('BU GÜNCELLEMEDE', "WHAT'S NEW"),
+                      style: const TextStyle(
+                          color: AppColors.textMuted, fontSize: 11.5, fontWeight: FontWeight.bold, letterSpacing: 1.2)),
+                  const SizedBox(height: 10),
+                  for (final n in items) _NoteRow(n),
+                ],
+              ]),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.emerald,
+                  minimumSize: const Size.fromHeight(48),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                ),
+                // Taşındıysa pencere açık kalır: kullanıcı geri dönerse yine yeni adrese yönlendirilir
+                onPressed: moveUrl != null
+                    ? () => launchUrl(Uri.parse(moveUrl!), mode: LaunchMode.externalApplication)
+                    : () => Navigator.pop(context, true),
+                icon: Icon(moveUrl != null ? Icons.open_in_new : Icons.system_update, size: 20),
+                label: Text(moveUrl != null ? t('Yeni sürümü kur', 'Install the new version') : t('Güncelle', 'Update'),
+                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+              ),
+              if (!forced)
+                TextButton(
+                  onPressed: () => Navigator.pop(context, false),
+                  child: Text(t('Sonra', 'Later'), style: const TextStyle(color: AppColors.textSecondary)),
+                ),
+            ]),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+class _NoteRow extends StatelessWidget {
+  const _NoteRow(this.note);
+
+  final String note;
+
+  @override
+  Widget build(BuildContext context) {
+    final (lead, text) = UpdateChecker.splitLead(note);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Container(
+          width: 34,
+          height: 34,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(color: AppColors.emeraldContainer, borderRadius: BorderRadius.circular(10)),
+          child: lead.isEmpty
+              ? const Icon(Icons.check_rounded, color: AppColors.emerald, size: 20)
+              : Text(lead, style: const TextStyle(fontSize: 17)),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.only(top: 7),
+            child: Text(text, style: const TextStyle(color: AppColors.textPrimary, fontSize: 14, height: 1.35)),
+          ),
+        ),
+      ]),
+    );
   }
 }

@@ -12,6 +12,7 @@ import '../models.dart';
 import '../prayer_times.dart';
 import '../theme.dart';
 import '../widgets/dini_gun_card.dart';
+import '../widgets/kerahat_card.dart';
 import '../widgets/login_required.dart';
 import '../widgets/prayer_icon.dart';
 import '../widgets/qibla_card.dart';
@@ -205,6 +206,8 @@ class _TodayScreenState extends State<TodayScreen> {
             const SizedBox(height: 8),
           ],
           const SizedBox(height: 8),
+          if (!_showYesterday) KerahatCard(day: _times!),
+          if (!_showYesterday) const SizedBox(height: 10),
           if (!_showYesterday) const QiblaCard(),
         ],
       ),

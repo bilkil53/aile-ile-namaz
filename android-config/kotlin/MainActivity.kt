@@ -50,35 +50,55 @@ class MainActivity : FlutterActivity() {
         } catch (t: Throwable) { null }
     }
 
+    private var headingListener: SensorEventListener? = null
+
+    private fun stopHeading() {
+        val l = headingListener ?: return
+        (getSystemService(Context.SENSOR_SERVICE) as SensorManager).unregisterListener(l)
+        headingListener = null
+    }
+
+    // Etkinlik kapanırken Dart aboneliği iptal etmeden giderse sensör açık kalmasın (pil)
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        stopHeading()
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        // Kıble pusulasının ikinci kaynağı: Android'in jiroskop + manyetometre birleşik yön sensörü.
-        // Telefonun baktığı yönü manyetik kuzeye göre derece olarak gönderir.
+        // Kıble pusulasının ana kaynağı: Android'in jiroskop + manyetometre birleşik yön sensörü.
+        // {"h": derece} telefonun baktığı yön (manyetik kuzeye göre); {"a": 0..3} manyetometrenin
+        // Android'in bildirdiği kalibrasyon durumu (0 güvenilmez, 1 düşük, 2 orta, 3 yüksek).
+        // Birleşik sensör yoksa yalnız "a" gelir; yön Dart'ta ivme + manyetometreden hesaplanır.
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, "aile/heading").setStreamHandler(object : EventChannel.StreamHandler {
-            private var listener: SensorEventListener? = null
             override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
+                stopHeading()
                 val sm = getSystemService(Context.SENSOR_SERVICE) as SensorManager
-                val sensor = sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
-                if (sensor == null) { events.error("none", "rotation vector yok", null); return }
+                val rot = sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+                val mag = sm.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD)
                 val r = FloatArray(9)
                 val o = FloatArray(3)
+                var acc = -1
                 val l = object : SensorEventListener {
                     override fun onSensorChanged(e: SensorEvent) {
+                        if (e.sensor.type == Sensor.TYPE_MAGNETIC_FIELD) {
+                            if (e.accuracy != acc) { acc = e.accuracy; events.success(mapOf("a" to acc)) }
+                            return
+                        }
                         // Bazı cihazlarda 4'ten fazla değer getRotationMatrixFromVector'ı bozar
                         SensorManager.getRotationMatrixFromVector(r, if (e.values.size > 4) e.values.copyOf(4) else e.values)
                         SensorManager.getOrientation(r, o)
-                        events.success((Math.toDegrees(o[0].toDouble()) + 360) % 360)
+                        events.success(mapOf("h" to (Math.toDegrees(o[0].toDouble()) + 360) % 360))
                     }
-                    override fun onAccuracyChanged(s: Sensor?, a: Int) {}
+                    override fun onAccuracyChanged(s: Sensor?, a: Int) {
+                        if (s?.type == Sensor.TYPE_MAGNETIC_FIELD && a != acc) { acc = a; events.success(mapOf("a" to acc)) }
+                    }
                 }
-                listener = l
-                sm.registerListener(l, sensor, SensorManager.SENSOR_DELAY_UI)
+                headingListener = l
+                if (rot != null) sm.registerListener(l, rot, SensorManager.SENSOR_DELAY_UI)
+                if (mag != null) sm.registerListener(l, mag, SensorManager.SENSOR_DELAY_NORMAL)
             }
-            override fun onCancel(arguments: Any?) {
-                val l = listener ?: return
-                (getSystemService(Context.SENSOR_SERVICE) as SensorManager).unregisterListener(l)
-                listener = null
-            }
+            override fun onCancel(arguments: Any?) = stopHeading()
         })
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "aile/exit").setMethodCallHandler { call, result ->
             if (call.method == "signatureSha256") { result.success(signatureSha256()); return@setMethodCallHandler }

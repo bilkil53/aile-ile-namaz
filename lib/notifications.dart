@@ -5,6 +5,8 @@ import 'package:timezone/timezone.dart' as tz;
 import 'content/approaching_quotes.dart';
 import 'content/daily_content.dart';
 import 'lang.dart';
+import 'data.dart' show todayStr;
+import 'local_store.dart';
 import 'prayer_times.dart';
 import 'dini_gunler.dart';
 import 'pro.dart';
@@ -172,9 +174,29 @@ class Notifications {
 
   static bool _exact = false;
 
-  /// Bu sınıfın kurduğu hatırlatma kimlikleri: 1–99 vakit, 100–199 günün içeriği, 300–399 mübarek gün.
-  /// Yeniden kurarken yalnızca bunlar iptal edilir (başka bildirimlere dokunulmaz).
-  static bool isManagedId(int id) => (id >= 1 && id <= 199) || (id >= 300 && id <= 399);
+  /// Bu sınıfın kurduğu hatırlatma kimlikleri: 1–99 vakit, 100–199 günün içeriği, 200–249 "kıldın mı?",
+  /// 300–399 mübarek gün. Yeniden kurarken yalnızca bunlar iptal edilir (başka bildirimlere dokunulmaz).
+  static bool isManagedId(int id) => (id >= 1 && id <= 249) || (id >= 300 && id <= 399);
+
+  /// Vakit girişinden bu kadar dakika sonra "kıldın mı?" bildirimi gider.
+  static const followUpMinutes = 33;
+
+  /// "Kıldın mı?" kimliği (200–249): tarihe bağlıdır; uygulama günlerce açılmasa da bugünün kimliği doğru kalır.
+  /// 10 günlük kurulum penceresinde çakışma olmaz.
+  static int followUpId(DateTime day, int prayerIndex) =>
+      200 + (DateTime.utc(day.year, day.month, day.day).difference(DateTime.utc(2020)).inDays % 10) * 5 + prayerIndex;
+
+  /// Vakit "Kıldı" işaretlenince o günün "kıldın mı?" bildirimi iptal edilir.
+  static Future<void> cancelFollowUp(DateTime day, String prayerKey) async {
+    final i = prayerKeys.indexOf(prayerKey);
+    if (i < 0) return;
+    try {
+      await init();
+      await _plugin.cancel(followUpId(day, i));
+    } catch (e) {
+      Log.warn('kıldın mı iptali', e);
+    }
+  }
 
   static Future<void>? _running;
 
@@ -232,7 +254,7 @@ class Notifications {
             (prayerLabels['maghrib']!, 'maghrib', pt.aksam),
             (prayerLabels['isha']!, 'isha', pt.yatsi),
           ];
-          for (final (name, key, hhmm) in list) {
+          for (final (i, (name, key, hhmm)) in list.indexed) {
             final at = pt.at(hhmm).subtract(Duration(minutes: lead));
             if (at.isAfter(now)) {
               // Vakte özel hadis / ayet / dua (gün gün döner)
@@ -248,6 +270,19 @@ class Notifications {
                       "Don't forget to renew your wudu and get ready to reach the mosque for the Friday prayer and khutbah. 🤲")
                   : t('Haydi namaza 🤲', 'Come to prayer 🤲');
               plan.add((id, title, '$lead2\n\n${q.title}: ${q.text}\n— ${q.source}', at, _prayerChannel));
+            }
+            // Vakit girişinden 33 dk sonra: bugün zaten "Kıldı" işaretliyse kurulmaz
+            final followAt = pt.at(hhmm).add(const Duration(minutes: followUpMinutes));
+            final done = d == 0 && LocalStore.day(todayStr())[prayerKeys[i]] == PrayerStatus.prayed;
+            if (followAt.isAfter(now) && !done) {
+              plan.add((
+                followUpId(day, i),
+                t('🤲 $name namazını kıldın mı?', '🤲 Have you prayed $name?'),
+                t('Kıldıysan "Kıldı" diye işaretle, Allah kabul etsin. Henüz kılmadıysan vakit devam ediyor, haydi. 🌿',
+                    'If you have prayed, mark it as prayed, may Allah accept it. If not yet, there is still time. Come, let us pray. 🌿'),
+                followAt,
+                _prayerChannel,
+              ));
             }
             id++;
           }
