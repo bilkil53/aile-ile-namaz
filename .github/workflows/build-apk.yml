@@ -37,6 +37,21 @@ jobs:
         with:
           fetch-depth: 0 # sızıntı taraması tüm geçmişe bakar
 
+      # Test muafiyeti (29 Kasım 2026, kullanıcı kararı): .github/test-muaf içindeki sayı kadar main derlemesinde
+      # uzun süren ekran testleri (emülatör + güncelleme testi ~9 dk, Test Lab ~5 dk) atlanır; sızıntı taraması, analiz,
+      # birim ve sunucu testleri, R8 ve sunucu kontrolü sürer. Her derlemede sayı bir azalır; 0'da tümü döner.
+      - name: Test muafiyeti (kalan hak okunur, bir azaltılır)
+        run: |
+          n=$(tr -dc 0-9 < .github/test-muaf 2>/dev/null || true); n=${n:-0}
+          if [ "$GITHUB_REF" = refs/heads/main ] && [ "$n" -gt 0 ]; then
+            echo "TEST_MUAF=1" >> "$GITHUB_ENV"
+            echo "::warning::TEST MUAFİYETİ: ekran testleri (emülatör + güncelleme testi + Test Lab) atlanıyor (kalan hak $n -> $((n-1)))"
+            echo "$((n-1))" > .github/test-muaf
+            git config user.name github-actions; git config user.email github-actions@users.noreply.github.com
+            git add .github/test-muaf && git commit -q -m "Test muafiyeti: kalan hak $((n-1)) [skip ci]" \
+              && git push -q origin HEAD:main || echo "::warning::Kalan hak yazılamadı; sayaç azalmadı"
+          fi
+
       # Sızıntı taraması: depo geçmişinin tamamında şifre/anahtar aranır; bulunursa iş durur (fail-closed).
       # İstisnalar .gitleaks.toml içinde, yalnızca tam değerle yazılır. Bulunan değer loga yazılmaz (--redact).
       - name: Sızıntı taraması (gitleaks)
@@ -527,12 +542,14 @@ jobs:
       # ── TEST ORTAMI 1: GitHub emülatörü ── gerçek uygulama bir Android emülatöründe açılır,
       # misafir akışı parmakla dokunur gibi denenir. Main'de yayından ÖNCE çalışır: kırmızıysa stabil yayın çıkmaz.
       - name: Emülatör için donanım hızlandırma (KVM)
+        if: env.TEST_MUAF != '1'
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
       - name: Ekran testi — GitHub emülatörü (Android 11, Türkçe ve İngilizce, misafir + giriş yapılmış akış + güncelleme)
+        if: env.TEST_MUAF != '1'
         timeout-minutes: 40
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         env:
@@ -561,7 +578,7 @@ jobs:
       # 1 gerçek telefonunda ve 1 sanal telefonunda robotla gezilir. Kota sınırlı olduğu için
       # yalnızca main'de, yayından önce çalışır; geçmezse yayın çıkmaz.
       - name: Test Lab anahtarı var mı
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && env.TEST_MUAF != '1'
         env:
           KEY: ${{ secrets.FIREBASE_TESTLAB_KEY }}
         run: |
@@ -569,17 +586,17 @@ jobs:
           echo 'Test Lab anahtarı hazır'
 
       - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && env.TEST_MUAF != '1'
         with:
           credentials_json: ${{ secrets.FIREBASE_TESTLAB_KEY }}
 
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && env.TEST_MUAF != '1'
 
       # Günlük ücretsiz hak (Spark): 5 gerçek + 10 sanal telefon testi.
       # Gerçek telefon (Türkçe) + sanal telefon (İngilizce)
       - name: Ekran testi — Google Test Lab (2 telefon TR+EN; robot gezinti)
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && env.TEST_MUAF != '1'
         timeout-minutes: 45
         run: |
           # auth adımı anahtar dosyasındaki projeyi CLOUDSDK_CORE_PROJECT ile verir (config'i ezer):
