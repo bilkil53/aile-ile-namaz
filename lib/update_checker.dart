@@ -81,6 +81,22 @@ class UpdateChecker {
 
   static const _moveHosts = {'play.google.com', 'bilkil53.github.io'};
 
+  /// Yönlendirmenin üst sınırı: `"move_below": {"stable": N}` varsa yalnız N'den eski derlemeler
+  /// yönlendirilir (yeni adresten kurulan sürüm yeniden yönlendirilmez). Yoksa sınır yok;
+  /// varsa ama bozuksa 0 (kimse yönlendirilmez).
+  @visibleForTesting
+  static int parseMoveBelow(String body, String channel) {
+    try {
+      final m = (jsonDecode(body) as Map<String, dynamic>)['move_below'];
+      if (m == null) return 1 << 31;
+      final v = m is Map ? m[channel] : null;
+      if (v == null && m is Map) return 1 << 31;
+      return v is int && v > 0 ? v : 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
   /// docs/app.json gövdesi; okunamazsa null (zorlama ve yönlendirme yok).
   static Future<String?> _fetchConfig() async {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
@@ -245,8 +261,10 @@ class UpdateChecker {
     try {
       final config = await _fetchConfig() ?? '';
       // Uygulama taşındıysa (Play'e çıkış) kapatılamayan pencere: düğme yeni adresi açar, pencere kalır.
+      final info = await PackageInfo.fromPlatform();
+      final current = buildOf(info.buildNumber);
       final moveUrl = parseMoveUrl(config, channel);
-      if (moveUrl != null) {
+      if (moveUrl != null && current < parseMoveBelow(config, channel)) {
         if (!context.mounted) return;
         await showDialog<void>(
           context: context,
@@ -271,9 +289,6 @@ class UpdateChecker {
         );
         return;
       }
-
-      final info = await PackageInfo.fromPlatform();
-      final current = buildOf(info.buildNumber);
 
       final body = await _fetchLatest();
       if (body == null) return;

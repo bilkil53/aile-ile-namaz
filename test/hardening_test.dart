@@ -49,6 +49,18 @@ void main() {
     expect(UpdateChecker.parseMoveUrl('', 'stable'), isNull);
   });
 
+  test('Yönlendirme sınırı: yoksa herkes, varsa yalnız eski derlemeler; bozuksa kimse', () {
+    const big = 1 << 31;
+    expect(UpdateChecker.parseMoveBelow('{"min_build": 0}', 'stable'), big);
+    expect(UpdateChecker.parseMoveBelow('{"move_below": {"demo": 70}}', 'stable'), big); // diğer kanalın sınırı
+    expect(UpdateChecker.parseMoveBelow('{"move_below": {"stable": 20}}', 'stable'), 20);
+    expect(UpdateChecker.parseMoveBelow('{"move_below": {"stable": "20"}}', 'stable'), 0);
+    expect(UpdateChecker.parseMoveBelow('{"move_below": {"stable": -1}}', 'stable'), 0);
+    expect(UpdateChecker.parseMoveBelow('{"move_below": 20}', 'stable'), 0);
+    expect(UpdateChecker.parseMoveBelow('<html>404</html>', 'stable'), 0);
+    expect(UpdateChecker.parseMoveBelow('', 'stable'), 0);
+  });
+
   test('Yayın etiketinden derleme numarası: main v1.N, demo v11.N → N + 1; eski etiketler yok sayılır', () {
     expect(UpdateChecker.buildOfTag('v1.0'), 1);
     expect(UpdateChecker.buildOfTag('v1.10'), 11);
