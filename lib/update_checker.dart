@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:ffi' show Abi;
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
@@ -113,17 +112,6 @@ class UpdateChecker {
     }
   }
 
-  /// Bu telefonun işlemci türüne ait APK adresi (arm64-v8a / armeabi-v7a / x86_64).
-  static String? _abiUrl() {
-    final abi = switch (Abi.current()) {
-      Abi.androidArm64 => 'arm64-v8a',
-      Abi.androidArm => 'armeabi-v7a',
-      Abi.androidX64 => 'x86_64',
-      _ => null,
-    };
-    return abi == null ? null : '$_base/$_prefix-$abi.apk';
-  }
-
   /// Kanalın son yayını (GitHub API gövdesi). Stabil: /releases/latest. Demo: en yeni "demo" ön sürümü.
   static Future<Map<String, dynamic>?> _fetchLatest() async {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
@@ -231,8 +219,8 @@ class UpdateChecker {
     }
   }
 
-  /// Yüklü derleme numarası. İşlemci türüne göre APK'larda Android sürüm kodu
-  /// "tür×1000 + derleme" olur (ör. 3011 = arm64, derleme 11); karşılaştırma derleme numarasıyla yapılır.
+  /// Yüklü derleme numarası. Android sürüm kodu 5000 + derleme (tek APK, 29 Kasım 2026); eski işlemciye
+  /// özel APK'larda "tür×1000 + derleme" idi. Karşılaştırma yalnız derleme numarasıyla (% 1000) yapılır.
   /// Yayın etiketinden derleme numarası (N + 1). Main: v1.0 → 1, v1.10 → 11. Demo: v11.0 → 1.
   /// Yalnızca kendi kanalının etiketi sayılır; eski imzalı yayınlar (v1.0.N, v1.0.N-demo, rN) 0 döner:
   /// yeni anahtarla imzalı uygulamaya güncelleme olarak önerilmez (zaten kurulamaz).
@@ -393,9 +381,8 @@ class UpdateChecker {
       final file = File('${dir.path}/aile-ile-namaz-$version.apk');
       apk = file;
 
-      // Telefonun işlemci türüne uygun küçük APK (yaklaşık 20 MB); yoksa hepsini içeren APK
-      // (Küçük APK'dan büyük APK'ya geçilemez: Android bunu eski sürüm sayar. Bu yüzden yedek yok.)
-      final req = await client.getUrl(Uri.parse(_abiUrl() ?? downloadUrl));
+      // Tek genel APK (29 Kasım 2026): siteden inen dosyanın aynısı, her telefona güncelleme olarak kurulur.
+      final req = await client.getUrl(Uri.parse(downloadUrl));
       req.headers.set('User-Agent', 'aile-ile-namaz-app');
       final res = await req.close().timeout(const Duration(seconds: 20));
       if (res.statusCode != 200) throw HttpException('HTTP ${res.statusCode}');
@@ -421,7 +408,7 @@ class UpdateChecker {
 
       // Bütünlük (fail-closed): GitHub'ın yayınladığı SHA-256 alınamazsa ya da uyuşmazsa kurulum yapılmaz,
       // tarayıcıdan indirmeye de düşülmez (doğrulanmamış dosya hiçbir yoldan kurulmasın).
-      final expected = await _expectedSha256(_abiUrl() ?? downloadUrl);
+      final expected = await _expectedSha256(downloadUrl);
       final actual = expected == null ? null : (await sha256.bind(file.openRead()).first).toString();
       if (expected == null || actual != expected) {
         if (await file.exists()) await file.delete();

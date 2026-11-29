@@ -13,7 +13,8 @@ permissions:
 
 # Görünen sürüm ve yayın etiketi: main v1.N (v1.0, v1.1 … v1.10).
 # N yayınlara göre bir artar, hiç sıfırlanmaz.
-# Derleme numarası (BUILD_NO = N + 1): Android versionCode + uygulama içi güncelleme karşılaştırması.
+# Derleme numarası (BUILD_NO = N + 1): uygulama içi güncelleme karşılaştırması. Android sürüm kodu 5000 + BUILD_NO
+# (29 Kasım 2026, tek APK): eski işlemciye özel APK'lar en çok 4000 + N idi; hepsinin üstüne güncelleme olarak kurulur.
 # 15 Kasım 2026'da yeni imza anahtarıyla numaralandırma sıfırlandı (eski v1.0.N yayınları sayılmaz;
 # eski uygulama kaldırılıp yeni kurulur).
 env:
@@ -392,6 +393,7 @@ jobs:
           done
           last=$(( rel > tag ? rel : tag ))
           echo "BUILD_NO=$((last + 1))" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=$((5000 + last + 1))" >> "$GITHUB_ENV"
           echo "APP_VERSION=$major.$last" >> "$GITHUB_ENV"
           echo "Sürüm: v$major.$last · derleme numarası: $((last + 1))"
 
@@ -413,7 +415,7 @@ jobs:
       - name: APK derle
         run: |
           set +e
-          flutter build apk --release --build-number=${{ env.BUILD_NO }} --build-name=${{ env.APP_VERSION }} --dart-define=CHANNEL=stable ${{ env.SERVER_DEFINES }} --dart-define=EXPECTED_SIG=${{ env.EXPECTED_SIG }} --obfuscate --split-debug-info=build/symbols > build.txt 2>&1
+          flutter build apk --release --build-number=${{ env.VERSION_CODE }} --build-name=${{ env.APP_VERSION }} --dart-define=CHANNEL=stable ${{ env.SERVER_DEFINES }} --dart-define=EXPECTED_SIG=${{ env.EXPECTED_SIG }} --obfuscate --split-debug-info=build/symbols > build.txt 2>&1
           code=$?
           tail -n 80 build.txt
           {
@@ -447,24 +449,21 @@ jobs:
           if strings -n 8 "$so" | grep -q "$other"; then echo "::error::APK içinde diğer sunucunun adresi ($other) var"; exit 1; fi
           echo "APK sunucusu: $SERVER_REF ✓"
 
-      - name: APK dosya adını sabitle + işlemci türüne göre küçük APK'lar
+      # Tek APK (29 Kasım 2026): işlemciye özel APK'ların sürüm kodu farklıydı (tür×1000 + N); internetten
+      # inen genel APK uygulama içinden güncellenmiş telefona kurulamıyordu. Artık her yerde aynı dosya.
+      - name: APK dosya adını sabitle
         run: |
           cp build/app/outputs/flutter-apk/app-release.apk aile-ile-namaz.apk
-          flutter build apk --release --split-per-abi --build-number=${{ env.BUILD_NO }} --build-name=${{ env.APP_VERSION }} \
-            --dart-define=CHANNEL=stable ${{ env.SERVER_DEFINES }} --dart-define=EXPECTED_SIG=${{ env.EXPECTED_SIG }} --obfuscate --split-debug-info=build/symbols-abi
-          for abi in arm64-v8a armeabi-v7a x86_64; do
-            cp "build/app/outputs/flutter-apk/app-$abi-release.apk" "aile-ile-namaz-$abi.apk"
-          done
-          ls -la aile-ile-namaz*.apk
+          ls -la aile-ile-namaz.apk
 
       # Kararlı uygulamada test kodu olmaz: test paneli ve Pro test işlevleri yalnızca CHANNEL=demo
       # derlemesinde (özel depo) derlenir (sabit koşul, derleyici çıkarır). Derleme karıştırıldığı (--obfuscate) için
-      # sınıf adı değil, test kodundaki yazılar aranır. Tek APK ve işlemci türüne göre her küçük APK
+      # sınıf adı değil, test kodundaki yazılar aranır. APK'daki her işlemci türü
       # denetlenir; biri bile test kodu içeriyorsa yayın durur (fail-closed).
       - name: Test kodu kontrolü (kararlı APK'larda test paneli ve test işlevleri yok)
         run: |
           bad=''
-          for apk in aile-ile-namaz.apk aile-ile-namaz-arm64-v8a.apk aile-ile-namaz-armeabi-v7a.apk aile-ile-namaz-x86_64.apk; do
+          for apk in aile-ile-namaz.apk; do
             d="/tmp/tcchk/$apk"; rm -rf "$d"; mkdir -p "$d"
             unzip -o -q "$apk" 'lib/*/libapp.so' -d "$d" || { echo "::error::$apk içinde libapp.so yok; test kodu kontrolü yapılamadı"; exit 1; }
             for so in "$d"/lib/*/libapp.so; do
@@ -478,11 +477,11 @@ jobs:
             done
           done
           if [ -n "$bad" ]; then echo "::error::Kararlı APK içinde test kodu var:$bad"; exit 1; fi
-          echo "Kararlı APK'lar (tek + 3 işlemci türü): test paneli ve test işlevleri yok ✓"
+          echo "Kararlı APK (tüm işlemci türleri): test paneli ve test işlevleri yok ✓"
 
       - name: Hata ayıklama sembolleri (çökme kayıtlarını çözmek için; her yayında)
         run: |
-          (cd build && zip -qr ../debug-symbols.zip $(ls -d symbols symbols-abi 2>/dev/null))
+          (cd build && zip -qr ../debug-symbols.zip symbols)
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -501,13 +500,15 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Ekran testi — GitHub emülatörü (Android 11, Türkçe ve İngilizce, misafir + giriş yapılmış akış)
+      - name: Ekran testi — GitHub emülatörü (Android 11, Türkçe ve İngilizce, misafir + giriş yapılmış akış + güncelleme)
         timeout-minutes: 40
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         env:
           # Giriş yapılmış akış yalnızca test hesabı gizli ayarları varsa çalışır (Supabase'de e-posta+şifre test kullanıcısı)
           TEST_EMAIL: ${{ secrets.TEST_EMAIL }}
           TEST_PASSWORD: ${{ secrets.TEST_PASSWORD }}
+          # Güncelleme testi önceki yayının APK'larını indirir
+          GH_TOKEN: ${{ github.token }}
         with:
           api-level: 30
           target: google_apis
@@ -516,7 +517,7 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 900
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
-          script: bash -c 'set -o pipefail; for L in tr en; do echo "=== Ekran testi dili $L ==="; flutter test integration_test/app_test.dart ${{ env.SERVER_DEFINES }} --dart-define=UI_TEST=true --dart-define=TEST_LANG=$L -d emulator-5554 --reporter expanded 2>&1 | tee -a ui-test.txt || exit 1; done; if [ -n "$TEST_EMAIL" ] && [ -n "$TEST_PASSWORD" ]; then echo "=== Giriş yapılmış akış (tr) ==="; flutter test integration_test/signed_in_test.dart ${{ env.SERVER_DEFINES }} --dart-define=UI_TEST=true --dart-define=TEST_LANG=tr --dart-define=TEST_EMAIL="$TEST_EMAIL" --dart-define=TEST_PASSWORD="$TEST_PASSWORD" -d emulator-5554 --reporter expanded 2>&1 | tee -a ui-test.txt || exit 1; else echo "::warning::TEST_EMAIL ve TEST_PASSWORD yok, giriş yapılmış akış atlandı"; fi'
+          script: bash -c 'set -o pipefail; for L in tr en; do echo "=== Ekran testi dili $L ==="; flutter test integration_test/app_test.dart ${{ env.SERVER_DEFINES }} --dart-define=UI_TEST=true --dart-define=TEST_LANG=$L -d emulator-5554 --reporter expanded 2>&1 | tee -a ui-test.txt || exit 1; done; if [ -n "$TEST_EMAIL" ] && [ -n "$TEST_PASSWORD" ]; then echo "=== Giriş yapılmış akış (tr) ==="; flutter test integration_test/signed_in_test.dart ${{ env.SERVER_DEFINES }} --dart-define=UI_TEST=true --dart-define=TEST_LANG=tr --dart-define=TEST_EMAIL="$TEST_EMAIL" --dart-define=TEST_PASSWORD="$TEST_PASSWORD" -d emulator-5554 --reporter expanded 2>&1 | tee -a ui-test.txt || exit 1; else echo "::warning::TEST_EMAIL ve TEST_PASSWORD yok, giriş yapılmış akış atlandı"; fi; echo "=== Güncelleme testi (önceki yayının üstüne kurulum) ==="; bash .github/upgrade-test.sh aile-ile-namaz.apk 2>&1 | tee -a ui-test.txt || exit 1'
 
       - name: Ekran testi sonucu (özet)
         if: always()
@@ -644,9 +645,6 @@ jobs:
           make_latest: true
           files: |
             aile-ile-namaz.apk
-            aile-ile-namaz-arm64-v8a.apk
-            aile-ile-namaz-armeabi-v7a.apk
-            aile-ile-namaz-x86_64.apk
             aile-ile-namaz.aab
 
       # Test Lab deposu her testte dolar: 7 günden eski test klasörleri (APK, video, ekran görüntüsü)
