@@ -15,7 +15,7 @@ permissions:
 # N yayınlara göre bir artar, hiç sıfırlanmaz.
 # Derleme numarası (BUILD_NO = N + 1): uygulama içi güncelleme karşılaştırması. Android sürüm kodu 5000 + BUILD_NO
 # (29 Kasım 2026, tek APK): eski işlemciye özel APK'lar en çok 4000 + N idi; hepsinin üstüne güncelleme olarak kurulur.
-# APK yalnız arm64 (~21 MB; v1.25'ten): eski 32 bit telefonlar kuramaz. Play'de her telefon kendi türünü alır.
+# APK yalnız arm64, yerel kütüphaneler sıkıştırılmış (~10 MB; v1.25'ten): eski 32 bit telefonlar kuramaz. Play'de her telefon kendi türünü alır.
 # 15 Kasım 2026'da yeni imza anahtarıyla numaralandırma sıfırlandı (eski v1.0.N yayınları sayılmaz;
 # eski uygulama kaldırılıp yeni kurulur).
 env:
@@ -250,7 +250,14 @@ jobs:
           groovy = 'android/app/build.gradle'
           if os.path.exists(kts):
               p = kts
-              block = '''    signingConfigs {
+              # Yerel kütüphaneler sıkıştırılarak paketlenir (APK ~21 MB → ~10 MB; kurulumda açılır)
+              block = '''    packaging {
+                  jniLibs {
+                      useLegacyPackaging = true
+                  }
+              }
+
+              signingConfigs {
                   create("release") {
                       storeFile = file(System.getenv("KEYSTORE_PATH"))
                       storePassword = System.getenv("KEYSTORE_PASSWORD")
@@ -266,7 +273,13 @@ jobs:
                             'signingConfig = signingConfigs.getByName("release")')
           else:
               p = groovy
-              block = '''    signingConfigs {
+              block = '''    packagingOptions {
+                  jniLibs {
+                      useLegacyPackaging true
+                  }
+              }
+
+              signingConfigs {
                   release {
                       storeFile file(System.getenv("KEYSTORE_PATH"))
                       storePassword System.getenv("KEYSTORE_PASSWORD")
@@ -456,6 +469,9 @@ jobs:
         run: |
           cp build/app/outputs/flutter-apk/app-release.apk aile-ile-namaz.apk
           ls -la aile-ile-namaz.apk
+          # Yerel kütüphaneler sıkıştırılmış olmalı (Defl); "Stored" ise APK iki kat büyük çıkar
+          unzip -v aile-ile-namaz.apk 'lib/*.so' | grep '\.so$'
+          unzip -v aile-ile-namaz.apk 'lib/*/libflutter.so' | grep -q Defl || { echo "::error::libflutter.so sıkıştırılmamış (APK büyük)"; exit 1; }
 
       # Kararlı uygulamada test kodu olmaz: test paneli ve Pro test işlevleri yalnızca CHANNEL=demo
       # derlemesinde (özel depo) derlenir (sabit koşul, derleyici çıkarır). Derleme karıştırıldığı (--obfuscate) için

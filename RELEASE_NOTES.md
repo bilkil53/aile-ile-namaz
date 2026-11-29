@@ -43,7 +43,7 @@
 
 **Güncelleme ve görünüm**
 - Uygulama simgesi: yeşil zeminde altın minare, hilal ve E harfi.
-- Güncelleme tek APK'yı (yaklaşık 21 MB) uygulama içinde indirir; siteden inen dosyayla aynıdır, uygulama tek pencerede kalır. 64 bit telefonlar içindir.
+- Güncelleme tek APK'yı (yaklaşık 10 MB) uygulama içinde indirir; siteden inen dosyayla aynıdır, uygulama tek pencerede kalır. 64 bit telefonlar içindir.
 - Telefonun büyük yazı ayarı %30'a kadar uygulanır (daha fazlasında ekranlar taşmasın diye sınırlıdır).
 
 **Pro / Demo sürüm (yeni)**
