@@ -269,11 +269,9 @@ jobs:
               buildTypes {'''
               s = open(p, encoding='utf-8').read()
               s = s.replace('    buildTypes {', block, 1)
-              # Yayın APK'sı yalnız arm64: eklentilerin 32 bit/x86_64 kütüphaneleri de girmesin; yoksa 32 bit telefon
-              # APK'yı kurar ama Flutter kütüphanesi olmadığı için uygulama açılmaz. Hata ayıklama derlemesi (emülatör) etkilenmez.
-              # Flutter eklentisi yayın türüne üç türü kendisi ekler (v1.26'da APK'da kaldılar): önce temizlenir.
               s = s.replace('signingConfig = signingConfigs.getByName("debug")',
-                            'signingConfig = signingConfigs.getByName("release")\n            ndk { abiFilters.clear(); abiFilters += listOf("arm64-v8a") }')
+                            'signingConfig = signingConfigs.getByName("release")')
+              others = 'listOf("lib/armeabi-v7a/**", "lib/x86_64/**", "lib/x86/**")'
           else:
               p = groovy
               block = '''    packagingOptions {
@@ -294,7 +292,17 @@ jobs:
               buildTypes {'''
               s = open(p, encoding='utf-8').read()
               s = s.replace('    buildTypes {', block, 1)
-              s = s.replace('signingConfig signingConfigs.debug', 'signingConfig signingConfigs.release\n            ndk { abiFilters.clear(); abiFilters "arm64-v8a" }')
+              s = s.replace('signingConfig signingConfigs.debug', 'signingConfig signingConfigs.release')
+              others = '["lib/armeabi-v7a/**", "lib/x86_64/**", "lib/x86/**"]'
+          # Yayın APK'sı yalnız arm64: eklentilerin 32 bit/x86_64 kütüphaneleri de girmesin; yoksa 32 bit telefon
+          # APK'yı kurar ama Flutter kütüphanesi olmadığı için uygulama açılmaz. buildTypes içindeki abiFilters işe
+          # yaramadı (Flutter eklentisi kendi listesini yazıyor; v1.26 iki kez durdu): Android'in yalnız yayın
+          # derlemesine uygulanan ayarı (variant API) DSL'den sonra çalışır. Hata ayıklama derlemesi (emülatör) etkilenmez.
+          s += ('\nandroidComponents {\n'
+                '    onVariants(selector().withBuildType("release")) { variant ->\n'
+                '        variant.packaging.jniLibs.excludes.addAll(' + others + ')\n'
+                '    }\n'
+                '}\n')
           open(p, 'w', encoding='utf-8').write(s)
           print('release signing ->', p, 'signingConfigs' in s and 'release' in s)
           PY
