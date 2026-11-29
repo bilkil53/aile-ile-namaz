@@ -603,23 +603,41 @@ jobs:
 
       # ── STABİL YAYIN (yalnız main) ── tüm testler (analiz, birim, sunucu güvenlik, APK kontrolleri,
       # GitHub emülatör ekran testi, Google Test Lab) geçtikten SONRA yayınlanır; biri kırmızıysa yayın çıkmaz.
-      - name: Sürüm notlarını hazırla (RELEASE_NOTES.md + teknik ayrıntılar)
+      # Yenilikler: YENILIKLER.md'deki "- simge Türkçe | English" maddeleri; madde yoksa commit başlığı.
+      # İlk satır (yalnız Türkçe) eski sürümlerin güncelleme penceresinde görünür; yeni sürümler
+      # "## ✨ Yenilikler · What's new" bölümünü madde madde ve dile göre gösterir (update_checker.dart notesOf).
+      - name: Yenilikleri hazırla (YENILIKLER.md)
         if: github.ref == 'refs/heads/main'
         env:
           COMMIT_MSG: ${{ github.event.head_commit.message }}
+        run: |
+          grep -E '^- ' YENILIKLER.md > yeni.txt 2>/dev/null || true
+          if [ ! -s yeni.txt ]; then
+            m=$(printf '%s' "$COMMIT_MSG" | head -n 1)
+            printf -- '- %s\n' "${m:-Hata düzeltmeleri ve iyileştirmeler | Bug fixes and improvements}" > yeni.txt
+          fi
+          {
+            echo "Bu güncellemede: $(sed -e 's/^- //' -e 's/ | .*//' yeni.txt | awk 'NR>1{printf " · "}{printf "%s",$0}')"
+            echo
+            echo "## ✨ Yenilikler · What's new"
+            cat yeni.txt
+            echo
+          } > yenilikler.md
+          cat yenilikler.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Sürüm notlarını hazırla (yenilikler + RELEASE_NOTES.md + teknik ayrıntılar)
+        if: github.ref == 'refs/heads/main'
         run: |
           V="v${{ env.APP_VERSION }}"
           D="$(TZ=Europe/Istanbul date '+%d.%m.%Y %H:%M')"
           echo "RELEASE_TITLE=$V — $D" >> "$GITHUB_ENV"
           {
-            # İlk satır uygulama içi güncelleme penceresinde gösterilir
-            echo "$(head -n 1 RELEASE_NOTES.md)"
-            tail -n +2 RELEASE_NOTES.md
+            # Yenilikler başta: ilk satırı ve maddeleri uygulama içi güncelleme penceresi gösterir
+            cat yenilikler.md
+            cat RELEASE_NOTES.md
             echo
             echo "---"
             echo "**Sürüm:** $V · derleme ${{ env.BUILD_NO }} · $D (İstanbul) · commit \`${GITHUB_SHA::7}\`"
-            echo
-            echo "**Bu güncellemedeki değişiklik:** $(printf '%s' "$COMMIT_MSG" | head -n 1)"
           } > release_body.md
 
       - name: Yayınla (uygulama içi güncelleme buradan okur)
