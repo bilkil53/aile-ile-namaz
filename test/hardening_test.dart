@@ -34,6 +34,21 @@ void main() {
     expect(UpdateChecker.parseMinBuild(''), 0);
   });
 
+  test('Taşınma adresi: yalnız kanalın https ve bilinen alan adlı adresi; bozuk veri yönlendirmez', () {
+    const site = 'https://bilkil53.github.io/aile-ile-namaz/';
+    const play = 'https://play.google.com/store/apps/details?id=x.y';
+    expect(UpdateChecker.parseMoveUrl('{"move_to": {"demo": "$site"}}', 'demo'), site);
+    expect(UpdateChecker.parseMoveUrl('{"move_to": {"stable": "$play"}}', 'stable'), play);
+    expect(UpdateChecker.parseMoveUrl('{"move_to": {"demo": "$site"}}', 'stable'), isNull); // diğer kanal etkilenmez
+    expect(UpdateChecker.parseMoveUrl('{"min_build": 0}', 'stable'), isNull);
+    expect(UpdateChecker.parseMoveUrl('{"move_to": {"stable": "http://bilkil53.github.io/"}}', 'stable'), isNull);
+    expect(UpdateChecker.parseMoveUrl('{"move_to": {"stable": "https://evil.example/"}}', 'stable'), isNull);
+    expect(UpdateChecker.parseMoveUrl('{"move_to": {"stable": ""}}', 'stable'), isNull);
+    expect(UpdateChecker.parseMoveUrl('{"move_to": "$site"}', 'stable'), isNull);
+    expect(UpdateChecker.parseMoveUrl('<html>404</html>', 'stable'), isNull);
+    expect(UpdateChecker.parseMoveUrl('', 'stable'), isNull);
+  });
+
   test('Yayın etiketinden derleme numarası: main v1.N, demo v11.N → N + 1; eski etiketler yok sayılır', () {
     expect(UpdateChecker.buildOfTag('v1.0'), 1);
     expect(UpdateChecker.buildOfTag('v1.10'), 11);

@@ -63,15 +63,34 @@ class UpdateChecker {
     }
   }
 
-  static Future<int> _minBuild() async {
+  /// Uygulama taşındıysa (ör. Google Play) bu kanalın yeni adresi: docs/app.json →
+  /// `"move_to": {"stable": url, "demo": url}`. Yalnız https ve bilinen alan adı kabul edilir;
+  /// bozuk ya da eksik veri yönlendirmez.
+  @visibleForTesting
+  static String? parseMoveUrl(String body, String channel) {
+    try {
+      final m = (jsonDecode(body) as Map<String, dynamic>)['move_to'];
+      final v = m is Map ? m[channel] : null;
+      final u = v is String ? Uri.tryParse(v.trim()) : null;
+      if (u == null || u.scheme != 'https' || !_moveHosts.contains(u.host)) return null;
+      return u.toString();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static const _moveHosts = {'play.google.com', 'bilkil53.github.io'};
+
+  /// docs/app.json gövdesi; okunamazsa null (zorlama ve yönlendirme yok).
+  static Future<String?> _fetchConfig() async {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
     try {
       final req = await client.getUrl(Uri.parse(_configUrl));
       final res = await req.close().timeout(const Duration(seconds: 8));
-      if (res.statusCode != 200) return 0;
-      return parseMinBuild(await res.transform(utf8.decoder).join().timeout(const Duration(seconds: 8)));
+      if (res.statusCode != 200) return null;
+      return await res.transform(utf8.decoder).join().timeout(const Duration(seconds: 8));
     } catch (_) {
-      return 0;
+      return null;
     } finally {
       client.close();
     }
@@ -224,6 +243,35 @@ class UpdateChecker {
       return;
     }
     try {
+      final config = await _fetchConfig() ?? '';
+      // Uygulama taşındıysa (Play'e çıkış) kapatılamayan pencere: düğme yeni adresi açar, pencere kalır.
+      final moveUrl = parseMoveUrl(config, channel);
+      if (moveUrl != null) {
+        if (!context.mounted) return;
+        await showDialog<void>(
+          context: context,
+          barrierDismissible: false,
+          builder: (ctx) => PopScope(
+            canPop: false,
+            child: AlertDialog(
+              scrollable: true,
+              title: Text(t('Uygulama taşındı', 'The app has moved')),
+              content: Text(t(
+                  'Aile ile Namaz artık Google Play\'de. Güncellemeler bundan sonra oradan gelecek. Devam etmek için yeni sürümü kur.',
+                  'Aile ile Namaz is now on Google Play. Updates will come from there from now on. Install the new version to continue.')),
+              actions: [
+                FilledButton.icon(
+                  onPressed: () => launchUrl(Uri.parse(moveUrl), mode: LaunchMode.externalApplication),
+                  icon: const Icon(Icons.open_in_new),
+                  label: Text(t('Yeni sürümü kur', 'Install the new version')),
+                ),
+              ],
+            ),
+          ),
+        );
+        return;
+      }
+
       final info = await PackageInfo.fromPlatform();
       final current = buildOf(info.buildNumber);
 
@@ -237,7 +285,7 @@ class UpdateChecker {
 
       final notes = ((body['body'] as String?) ?? '').split('\n').first.trim();
       // Bu sürüm artık desteklenmiyorsa (ör. gizlilik metni / güvenlik değişikliği) "Sonra" gösterilmez
-      final forced = current < await _minBuild();
+      final forced = current < parseMinBuild(config);
       if (!context.mounted) return;
       final ok = await showDialog<bool>(
         context: context,
