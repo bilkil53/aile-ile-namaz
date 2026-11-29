@@ -15,6 +15,7 @@ permissions:
 # N yayınlara göre bir artar, hiç sıfırlanmaz.
 # Derleme numarası (BUILD_NO = N + 1): uygulama içi güncelleme karşılaştırması. Android sürüm kodu 5000 + BUILD_NO
 # (29 Kasım 2026, tek APK): eski işlemciye özel APK'lar en çok 4000 + N idi; hepsinin üstüne güncelleme olarak kurulur.
+# APK yalnız arm64 (~21 MB; v1.25'ten): eski 32 bit telefonlar kuramaz. Play'de her telefon kendi türünü alır.
 # 15 Kasım 2026'da yeni imza anahtarıyla numaralandırma sıfırlandı (eski v1.0.N yayınları sayılmaz;
 # eski uygulama kaldırılıp yeni kurulur).
 env:
@@ -415,7 +416,7 @@ jobs:
       - name: APK derle
         run: |
           set +e
-          flutter build apk --release --build-number=${{ env.VERSION_CODE }} --build-name=${{ env.APP_VERSION }} --dart-define=CHANNEL=stable ${{ env.SERVER_DEFINES }} --dart-define=EXPECTED_SIG=${{ env.EXPECTED_SIG }} --obfuscate --split-debug-info=build/symbols > build.txt 2>&1
+          flutter build apk --release --target-platform android-arm64 --build-number=${{ env.VERSION_CODE }} --build-name=${{ env.APP_VERSION }} --dart-define=CHANNEL=stable ${{ env.SERVER_DEFINES }} --dart-define=EXPECTED_SIG=${{ env.EXPECTED_SIG }} --obfuscate --split-debug-info=build/symbols > build.txt 2>&1
           code=$?
           tail -n 80 build.txt
           {

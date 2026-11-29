@@ -43,7 +43,7 @@
 
 **Güncelleme ve görünüm**
 - Uygulama simgesi: yeşil zeminde altın minare, hilal ve E harfi.
-- Güncelleme telefonun işlemci türüne uygun küçük APK'yı uygulama içinde indirir; uygulama tek pencerede kalır.
+- Güncelleme tek APK'yı (yaklaşık 21 MB) uygulama içinde indirir; siteden inen dosyayla aynıdır, uygulama tek pencerede kalır. 64 bit telefonlar içindir.
 - Telefonun büyük yazı ayarı %30'a kadar uygulanır (daha fazlasında ekranlar taşmasın diye sınırlıdır).
 
 **Pro / Demo sürüm (yeni)**
@@ -59,7 +59,7 @@
 
 ## 🛠 Teknik ayrıntılar
 
-**Uygulama:** Flutter (Dart 3), Material 3. Paket adı `com.bilkil53.aile_ile_namaz`. Görünen sürüm `1.N`; `versionCode` derleme numarasıdır (yayın etiketi `r<N>`).
+**Uygulama:** Flutter (Dart 3), Material 3. Paket adı `com.bilkil53.aile_ile_namaz`. Görünen sürüm `1.N`; `versionCode` 5000 + derleme numarasıdır (yayın etiketi `v1.N`).
 
 **Arka uç:** Supabase (eu-central-1): PostgreSQL + Row Level Security, Auth (Google), Realtime, Edge Functions, pg_cron, pg_net.
 
@@ -73,4 +73,4 @@
 
 **Hata takibi:** Dart hataları (`FlutterError.onError`, `PlatformDispatcher.onError`) ve Android kapanma sebebi (`ApplicationExitInfo`) + Kotlin çökme izi → yalnızca kişi "Raporu gönder" derse anonim `crash_reports` (30 gün); otomatik gönderim yok.
 
-**Derleme:** GitHub Actions: `flutter create` → manifest yaması → imza (GitHub Secrets) → `flutter analyze` → `--obfuscate --split-debug-info` → işlemci türüne göre APK'lar + evrensel APK + Play paketi (AAB). R8 koruma kuralları APK içinde otomatik doğrulanır.
+**Derleme:** GitHub Actions: `flutter create` → manifest yaması → imza (GitHub Secrets) → `flutter analyze` → `--obfuscate --split-debug-info` → tek APK (arm64, sürüm kodu 5000 + derleme) + Play paketi (AAB). R8 koruma kuralları APK içinde otomatik doğrulanır.

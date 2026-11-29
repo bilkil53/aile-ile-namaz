@@ -119,7 +119,7 @@
 
 ### 9. 📲 Güncelleme ve görünüm
 * **Uygulama simgesi:** yeşil zeminde altın minare, hilal ve E harfi (Android uyarlanabilir simge: `android-config/res`).
-* Güncelleme telefonun işlemci türüne uygun küçük APK'yı uygulama içinde indirir; kurulum ekranı ayrı açılır ve uygulama tek pencerede kalır.
+* Güncelleme tek APK'yı (arm64, yaklaşık 21 MB) uygulama içinde indirir; kurulum ekranı ayrı açılır ve uygulama tek pencerede kalır.
 * İndirilen APK, GitHub'ın yayınladığı **SHA-256** değeriyle karşılaştırılır. Değer okunamazsa veya uymazsa dosya silinir ve **kurulmaz** (tarayıcıdan indirmeye de geçilmez). Android de güncellemeyi yalnızca aynı imza anahtarıyla imzalanmışsa kurar.
 * Telefonun büyük yazı ayarı uygulamayı büyütmez; ekranlar ve pencereler taşmaz.
 
