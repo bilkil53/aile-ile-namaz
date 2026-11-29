@@ -271,8 +271,9 @@ jobs:
               s = s.replace('    buildTypes {', block, 1)
               # Yayın APK'sı yalnız arm64: eklentilerin 32 bit/x86_64 kütüphaneleri de girmesin; yoksa 32 bit telefon
               # APK'yı kurar ama Flutter kütüphanesi olmadığı için uygulama açılmaz. Hata ayıklama derlemesi (emülatör) etkilenmez.
+              # Flutter eklentisi yayın türüne üç türü kendisi ekler (v1.26'da APK'da kaldılar): önce temizlenir.
               s = s.replace('signingConfig = signingConfigs.getByName("debug")',
-                            'signingConfig = signingConfigs.getByName("release")\n            ndk { abiFilters += listOf("arm64-v8a") }')
+                            'signingConfig = signingConfigs.getByName("release")\n            ndk { abiFilters.clear(); abiFilters += listOf("arm64-v8a") }')
           else:
               p = groovy
               block = '''    packagingOptions {
@@ -293,7 +294,7 @@ jobs:
               buildTypes {'''
               s = open(p, encoding='utf-8').read()
               s = s.replace('    buildTypes {', block, 1)
-              s = s.replace('signingConfig signingConfigs.debug', 'signingConfig signingConfigs.release\n            ndk { abiFilters "arm64-v8a" }')
+              s = s.replace('signingConfig signingConfigs.debug', 'signingConfig signingConfigs.release\n            ndk { abiFilters.clear(); abiFilters "arm64-v8a" }')
           open(p, 'w', encoding='utf-8').write(s)
           print('release signing ->', p, 'signingConfigs' in s and 'release' in s)
           PY
@@ -476,6 +477,8 @@ jobs:
           unzip -v aile-ile-namaz.apk 'lib/*/libflutter.so' | grep -q Defl || { echo "::error::libflutter.so sıkıştırılmamış (APK büyük)"; exit 1; }
           # Yalnız arm64 kütüphanesi olmalı: başka tür varsa 32 bit telefon kurar ama uygulama açılmaz
           if unzip -l aile-ile-namaz.apk | grep -E ' lib/' | grep -v ' lib/arm64-v8a/'; then echo "::error::APK'da arm64 dışı kütüphane var"; exit 1; fi
+          # Eski adla aynı dosya: v1.23 ve öncesi güncellemeyi işlemciye özel addan indirir (yoksa "indirilemedi")
+          cp aile-ile-namaz.apk aile-ile-namaz-arm64-v8a.apk
 
       # Kararlı uygulamada test kodu olmaz: test paneli ve Pro test işlevleri yalnızca CHANNEL=demo
       # derlemesinde (özel depo) derlenir (sabit koşul, derleyici çıkarır). Derleme karıştırıldığı (--obfuscate) için
@@ -666,6 +669,7 @@ jobs:
           make_latest: true
           files: |
             aile-ile-namaz.apk
+            aile-ile-namaz-arm64-v8a.apk
             aile-ile-namaz.aab
 
       # Test Lab deposu her testte dolar: 7 günden eski test klasörleri (APK, video, ekran görüntüsü)
