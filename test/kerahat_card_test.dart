@@ -76,6 +76,21 @@ void main() {
     expect(find.text('Şimdi'), findsNothing);
   });
 
+  testWidgets('Açık kart imsaktan öğleye kadar sığar, gerisi kart içinde kaydırılır', (t) async {
+    await Lang.set(AppLang.tr);
+    await show(t);
+    await t.tap(find.text('Kerahat Vakti'));
+    await t.pumpAndSettle();
+    final box = t.getRect(find.byType(Scrollbar));
+    expect(t.getRect(find.text('İmsak Vakti')).top >= box.top, isTrue);
+    expect(t.getRect(find.text('Öğle Vakti')).bottom <= box.bottom, isTrue);
+    expect(t.getRect(find.text('Yatsı Vakti')).top > box.bottom, isTrue);
+
+    await t.drag(find.byType(Scrollbar), const Offset(0, -1000));
+    await t.pumpAndSettle();
+    expect(t.getRect(find.text('Yatsı Vakti')).bottom <= box.bottom, isTrue);
+  });
+
   testWidgets('İngilizcede başlık ve açıklamalar çevrilir', (t) async {
     await Lang.set(AppLang.en);
     await show(t);

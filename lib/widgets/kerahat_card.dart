@@ -43,6 +43,28 @@ class _Row {
 class _KerahatCardState extends State<KerahatCard> {
   bool _open = false;
 
+  // Açık kart kıble pusulası boyunda kalır: imsaktan öğleye kadarı sığar, gerisi kart içinde kaydırılır.
+  final _scroll = ScrollController();
+  final _listKey = GlobalKey();
+  final _ogleKey = GlobalKey();
+  double? _viewport;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  /// Görünen yüksekliği öğle satırının altına göre ayarlar (yazı boyu ve dil değişse de öğle sığar);
+  /// alttan bir sonraki satırın ucu görünür ki kaydırılabildiği belli olsun.
+  void _fit() {
+    final o = _ogleKey.currentContext?.findRenderObject() as RenderBox?;
+    final c = _listKey.currentContext?.findRenderObject() as RenderBox?;
+    if (o == null || c == null || !o.hasSize) return;
+    final h = o.localToGlobal(Offset(0, o.size.height), ancestor: c).dy + 14 + 28;
+    if (_viewport != h) setState(() => _viewport = h);
+  }
+
   List<_Row> _rows(DayTimes d) {
     final w = PrayerTimesService.kerahatWindows(d);
     int dur(String a, String b) => d.at(b).difference(d.at(a)).inMinutes;
@@ -83,6 +105,11 @@ class _KerahatCardState extends State<KerahatCard> {
     final day = widget.day;
     final now = widget.now ?? DateTime.now();
     final rows = _rows(day);
+    if (_open) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _fit();
+      });
+    }
 
     return Material(
       textStyle: const TextStyle(color: AppColors.onCard),
@@ -98,7 +125,10 @@ class _KerahatCardState extends State<KerahatCard> {
             subtitle: Text(t('Kılınmaması gereken 3 vakit', '3 times when prayer is avoided'),
                 style: const TextStyle(color: AppColors.onCardMuted)),
             trailing: Icon(_open ? Icons.expand_less : Icons.expand_more, color: AppColors.onCard),
-            onTap: () => setState(() => _open = !_open),
+            onTap: () => setState(() {
+              _open = !_open;
+              _viewport = null;
+            }),
           ),
           if (_open)
             Padding(
@@ -107,14 +137,29 @@ class _KerahatCardState extends State<KerahatCard> {
                 children: [
                   Container(
                     width: double.infinity,
-                    padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
+                    clipBehavior: Clip.antiAlias,
                     decoration: BoxDecoration(
                         color: AppColors.white, borderRadius: BorderRadius.circular(16)),
-                    child: Column(
-                      children: [
-                        for (var i = 0; i < rows.length; i++)
-                          _buildRow(rows[i], day, now, last: i == rows.length - 1),
-                      ],
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxHeight: _viewport ?? 400),
+                      child: Scrollbar(
+                        controller: _scroll,
+                        thumbVisibility: true,
+                        child: SingleChildScrollView(
+                          controller: _scroll,
+                          padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
+                          child: Column(
+                            key: _listKey,
+                            children: [
+                              for (var i = 0; i < rows.length; i++)
+                                KeyedSubtree(
+                                  key: !rows[i].isSpan && rows[i].start == day.ogle ? _ogleKey : null,
+                                  child: _buildRow(rows[i], day, now, last: i == rows.length - 1),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                   const SizedBox(height: 8),
