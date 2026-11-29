@@ -476,6 +476,8 @@ jobs:
           unzip -v aile-ile-namaz.apk 'lib/*/libflutter.so' | grep -q Defl || { echo "::error::libflutter.so sıkıştırılmamış (APK büyük)"; exit 1; }
           # Yalnız arm64 kütüphanesi olmalı: başka tür varsa 32 bit telefon kurar ama uygulama açılmaz
           if unzip -l aile-ile-namaz.apk | grep -E ' lib/' | grep -v ' lib/arm64-v8a/'; then echo "::error::APK'da arm64 dışı kütüphane var"; exit 1; fi
+          # Eski adla aynı dosya: v1.23 ve öncesi güncellemeyi işlemciye özel addan indirir (yoksa "indirilemedi")
+          cp aile-ile-namaz.apk aile-ile-namaz-arm64-v8a.apk
 
       # Kararlı uygulamada test kodu olmaz: test paneli ve Pro test işlevleri yalnızca CHANNEL=demo
       # derlemesinde (özel depo) derlenir (sabit koşul, derleyici çıkarır). Derleme karıştırıldığı (--obfuscate) için
@@ -666,6 +668,7 @@ jobs:
           make_latest: true
           files: |
             aile-ile-namaz.apk
+            aile-ile-namaz-arm64-v8a.apk
             aile-ile-namaz.aab
 
       # Test Lab deposu her testte dolar: 7 günden eski test klasörleri (APK, video, ekran görüntüsü)
