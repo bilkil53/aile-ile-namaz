@@ -818,7 +818,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   alignment: Alignment.centerLeft,
                   child: _outlineBtn(t('Çıkış Yap', 'Sign Out'), _signOut, icon: Icons.logout),
                 ),
-              if (!guest) ...[
+              // Pro durumu yalnızca Namaz Demo'da: ana uygulamada her şey açık
+              if (!guest && kTestChannel) ...[
                 _divider(),
                 ValueListenableBuilder<int>(
                   valueListenable: Pro.changed,

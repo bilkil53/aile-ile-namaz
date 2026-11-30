@@ -422,6 +422,7 @@ class Repo {
         await send();
       }
       _announced[id] = type;
+      unawaited(Log.clear('aile')); // başarılı gönderim: eski hata kaydı ekranda kalmasın
       return true;
     } catch (e) {
       if (e.toString().contains('rate_limited')) return true;

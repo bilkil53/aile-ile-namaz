@@ -45,9 +45,10 @@ class Pro {
 
   static DateTime? get until => _until;
 
-  /// Pro aktif mi? Misafirde (giriş yok) her şey açık sayılır — kısıt yalnızca girişli demo kullanıcıya.
+  /// Pro aktif mi? Ana uygulamada (kararlı kanal) ve misafirde her şey açık; Pro/ücretsiz ayrımı
+  /// yalnızca Namaz Demo'da girişli kullanıcıya uygulanır.
   static bool get active {
-    if (isGuest) return true;
+    if (!kTestChannel || isGuest) return true;
     final u = _until;
     return u != null && u.isAfter(DateTime.now());
   }
@@ -135,7 +136,7 @@ class Pro {
   static final requests = ValueNotifier<Map<String, DateTime>>({});
 
   static Future<void> loadRequests() async {
-    if (isGuest) return;
+    if (!kTestChannel || isGuest) return; // ana uygulamada Pro isteği gösterilmez
     try {
       // Reddettiklerim: o kişiden sonraki istek gelene kadar kart görünmez
       final declined = <String, DateTime>{};
