@@ -55,6 +55,7 @@ class _KarneScreenState extends State<KarneScreen> {
 
   Future<void> _load() async {
     final now = DateTime.now();
+    var loaded = false;
     try {
       final r = await Future.wait<dynamic>([
         Repo.myRange(now.subtract(const Duration(days: 399)), now),
@@ -67,6 +68,7 @@ class _KarneScreenState extends State<KarneScreen> {
         _kaza = r[1] as Map<String, (int, int)>;
         _name = r[2] as String;
       });
+      loaded = true;
     } catch (_) {
       // çevrimdışı: eldeki veriyle göster
     } finally {
@@ -76,7 +78,8 @@ class _KarneScreenState extends State<KarneScreen> {
     await DiniGunler.ensure();
     if (!mounted) return;
     setState(() {});
-    _announceNewBadges();
+    // Kayıtlar gelmediyse rozetler boş veriyle hesaplanır; bu durumda kazanılanlar kaydedilmez
+    if (loaded) _announceNewBadges();
   }
 
   List<KarneBadge> _badges() {
@@ -95,7 +98,8 @@ class _KarneScreenState extends State<KarneScreen> {
       final earned = _badges().where((b) => b.earned).toList();
       final keys = earned.map((b) => b.key).toSet();
       final prev = AppSettings.prefs.getStringList(k);
-      await AppSettings.prefs.setStringList(k, keys.toList());
+      // Liste hiç küçülmez: bir kez duyurulan rozet tekrar "yeni" sayılmaz
+      await AppSettings.prefs.setStringList(k, {...?prev, ...keys}.toList());
       if (prev == null) return;
       final fresh = earned.where((b) => !prev.contains(b.key)).toList();
       for (var i = 0; i < fresh.length && i < 3; i++) {

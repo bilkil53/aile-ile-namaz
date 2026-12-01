@@ -10,6 +10,7 @@ import '../local_store.dart';
 import '../location.dart';
 import '../models.dart';
 import '../prayer_times.dart';
+import '../settings.dart';
 import '../theme.dart';
 import '../widgets/dini_gun_card.dart';
 import '../widgets/kerahat_card.dart';
@@ -71,6 +72,9 @@ class _TodayScreenState extends State<TodayScreen> {
   String _yesterdayStr() =>
       DateFormat('yyyy-MM-dd').format(DateTime.now().subtract(const Duration(days: 1)));
 
+  /// Yükleme sürerken yapılan işaret sayısı: eski sunucu cevabı yeni işareti ezmesin.
+  int _marks = 0;
+
   Future<void> _load() async {
     final now = DateTime.now();
     // Vakitler (önbellekten anında gelir) ve sunucu verisi paralel
@@ -78,6 +82,21 @@ class _TodayScreenState extends State<TodayScreen> {
       PrayerTimesService.forDate(now),
       PrayerTimesService.forDate(now.add(const Duration(days: 1))),
     ]);
+    final marks = _marks;
+    if (_loading) {
+      // İlk açılış: sunucuyu beklemeden telefondaki son bilinen kayıtla göster (çevrimdışıdaki gibi)
+      _today = LocalStore.day(todayStr());
+      _yesterday = LocalStore.day(_yesterdayStr());
+      _name = isGuest ? t('Misafir', 'Guest') : AppSettings.prefs.getString('myName') ?? '';
+      _canExcuse = isGuest || AppSettings.prefs.getString('cuma.myGender') == 'f';
+      final times = await timesF;
+      if (!mounted) return;
+      setState(() {
+        _times = times[0];
+        _tomorrow = times[1];
+        _loading = false;
+      });
+    }
     try {
       final results = await Future.wait<dynamic>([
         Repo.dayPrayers([myId], todayStr()),
@@ -86,8 +105,10 @@ class _TodayScreenState extends State<TodayScreen> {
         Repo.canExcuse(),
       ]);
       _canExcuse = results[3] as bool;
-      _today = (results[0] as Map<String, Map<String, PrayerStatus>>)[myId] ?? {};
-      _yesterday = (results[1] as Map<String, Map<String, PrayerStatus>>)[myId] ?? {};
+      if (marks == _marks) {
+        _today = (results[0] as Map<String, Map<String, PrayerStatus>>)[myId] ?? {};
+        _yesterday = (results[1] as Map<String, Map<String, PrayerStatus>>)[myId] ?? {};
+      }
       _name = results[2] as String;
     } catch (_) {
       // Çevrimdışı: vakitler yine gösterilir
@@ -133,6 +154,7 @@ class _TodayScreenState extends State<TodayScreen> {
     final next = _next(map[key] ?? PrayerStatus.none);
     final before = Map<String, PrayerStatus>.from(map);
     final updated = {...map, key: next};
+    _marks++;
     setState(() {
       if (_showYesterday) {
         _yesterday = updated;
