@@ -12,7 +12,7 @@ name: Aile ile Namaz · Eskileri temizle (geçici APK her gün, eskiler pazar)
 #    (latest) olarak gösterdiği yayın hiçbir durumda silinmez.
 #  - Etiketler: yalnızca silinen yayınların etiketleri ve yayını olmayan eski r<N> ve v1.0.N etiketleri.
 #  - Dallar: main ve dependabot/* dışındaki tüm dallar; son commit'i en yeni 2 dal kalır. Main'e alınmamış commit'i olan dal hiç silinmez.
-#  - Çalışma kayıtları: her workflow'un en yeni 5 kaydı kalır (tamamlananlar; çalışan kayda dokunulmaz). Derleme çıktıları: 7 günden eskiler.
+#  - Çalışma kayıtları: her workflow'un en yeni 3 kaydı kalır (tamamlananlar; çalışan kayda dokunulmaz). Derleme çıktıları: 7 günden eskiler.
 # Herhangi bir API okuması başarısız olursa hiçbir şey silinmez (eksik listeyle silme planı kurulmaz).
 on:
   schedule:
@@ -106,8 +106,8 @@ jobs:
           mv sil_dal_kesin.txt sil_dal.txt
           gh api "$R/actions/runs?per_page=100" --paginate \
             --jq '.workflow_runs[] | select(.status=="completed") | "\(.workflow_id) \(.created_at) \(.id)"' > kayitlar.txt
-          # her workflow için en yeni 5 kalır, kalanı silinir (kendi çalışmamız hariç)
-          sort -k1,1 -k2,2r kayitlar.txt | awk '{n[$1]++; if(n[$1]>5) print $3}' | g -vx "$GITHUB_RUN_ID" > sil_kayit.txt
+          # her workflow için en yeni 3 kalır, kalanı silinir (kendi çalışmamız hariç)
+          sort -k1,1 -k2,2r kayitlar.txt | awk '{n[$1]++; if(n[$1]>3) print $3}' | g -vx "$GITHUB_RUN_ID" > sil_kayit.txt
           SINIR=$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%SZ)
           gh api "$R/actions/artifacts?per_page=100" --paginate \
             --jq ".artifacts[] | select(.created_at < \"$SINIR\") | .id" > sil_cikti.txt
@@ -116,7 +116,7 @@ jobs:
           echo "SİLİNECEK yayınlar ($(wc -l < sil_yayin.txt)):"; cat sil_yayin.txt
           echo "SİLİNECEK etiketler ($(wc -l < sil_etiket.txt)):"; cat sil_etiket.txt
           echo "SİLİNECEK dallar ($(wc -l < sil_dal.txt)):"; cat sil_dal.txt
-          echo "SİLİNECEK çalışma kaydı: $(wc -l < sil_kayit.txt) (her workflow'dan en yeni 5 kalır)"
+          echo "SİLİNECEK çalışma kaydı: $(wc -l < sil_kayit.txt) (her workflow'dan en yeni 3 kalır)"
           echo "SİLİNECEK derleme çıktısı: $(wc -l < sil_cikti.txt) (7 günden eski)"
           if [ "$ONAY" != "SIL" ]; then echo "::notice::Onay yok (SIL yazılmadı): yalnızca liste gösterildi, hiçbir şey silinmedi."; exit 0; fi
           hata=0
