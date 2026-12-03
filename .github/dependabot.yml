@@ -6,13 +6,17 @@ updates:
     directory: /
     schedule:
       interval: weekly
-      day: monday
+      day: sunday
+      time: "01:30"
+      timezone: Europe/Istanbul
     open-pull-requests-limit: 5
     labels: [bağımlılık]
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
-      day: monday
+      day: sunday
+      time: "01:30"
+      timezone: Europe/Istanbul
     open-pull-requests-limit: 5
     labels: [bağımlılık]
