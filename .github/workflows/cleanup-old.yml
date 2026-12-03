@@ -1,9 +1,14 @@
-name: Aile ile Namaz · Eskileri temizle (son 2 sürüm kalır)
+name: Aile ile Namaz · Eskileri temizle (geçici APK her gün, eskiler pazar)
 
-# Her pazar 06:00'da (İstanbul) kendiliğinden çalışır ve siler; elle de başlatılabilir.
+# Bu depodan silinecek her şeyi yalnız bu dosya siler (özel deponun temizliği yalnız kendi deposuna dokunur).
+# Geçici APK'lar (job 'gecici'): özel depo her yeşil derlemede APK'yı buraya geçici ön sürüm olarak koyar
+# (GitHub girişi olmadan indirmek için): yönetim 'yonetim-gecici', demo 'v11.N' (başlıkta "(geçici)"). Her gün
+# 23:53'te (Türkiye) 12 saatten eski geçici kopyalar silinir. GitHub zamanlaması saatlerce gecikebildiği için yaş
+# sınırı var; aynı gece konan taze kopya silinmez. Kalıcı kopyalar özel depoda.
+# Eskiler (job 'temizle'): her pazar 06:00'da (İstanbul) kendiliğinden çalışır ve siler; elle de başlatılabilir.
 # Elle başlatınca kutu boş bırakılırsa yalnızca liste gösterilir, SIL yazılırsa silinir. Kalıcıdır, geri alınamaz:
-#  - Yayınlar (APK dosyalarıyla): yalnızca bu hattın ürettiği biçimdeki yayınlar (v1.N ve demo v11.N) ele alınır;
-#    taslak (draft) ve başka adlı yayınlara dokunulmaz. v1.N'de en yeni 2 kalır, demo v11.N'nin hepsi silinir (demo özel depoya taşındı); GitHub'ın "en son sürüm"
+#  - Yayınlar (APK dosyalarıyla): yalnızca bu hattın ürettiği biçimdeki yayınlar (v1.N) ele alınır;
+#    taslak (draft) ve başka adlı yayınlara dokunulmaz. v1.N'de en yeni 2 kalır (demo v11.N geçici kopyalarını 'gecici' siler); GitHub'ın "en son sürüm"
 #    (latest) olarak gösterdiği yayın hiçbir durumda silinmez.
 #  - Etiketler: yalnızca silinen yayınların etiketleri ve yayını olmayan eski r<N> ve v1.0.N etiketleri.
 #  - Dallar: main, dev, check/son ve dependabot/* dışındaki tüm dallar; son commit'i en yeni 2 dal kalır.
@@ -11,7 +16,8 @@ name: Aile ile Namaz · Eskileri temizle (son 2 sürüm kalır)
 # Herhangi bir API okuması başarısız olursa hiçbir şey silinmez (eksik listeyle silme planı kurulmaz).
 on:
   schedule:
-    - cron: '0 3 * * 0' # her pazar 06:00 (Türkiye); bitince sıradaki zamanlanmış iş başlar
+    - cron: '0 3 * * 0' # her pazar 06:00 (Türkiye): eskiler (temizle)
+    - cron: '53 20 * * *' # her gün 23:53 (Türkiye): 12 saatten eski geçici APK'lar (gecici)
   workflow_dispatch:
     inputs:
       onay:
@@ -22,13 +28,44 @@ permissions:
   contents: write
   actions: write
 
-concurrency:
-  group: release-numbering
-  cancel-in-progress: false
-
 jobs:
-  temizle:
+  gecici:
+    if: github.event.schedule != '0 3 * * 0'
     runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: 12 saatten eski geçici kopyaları listele ve (onay varsa) sil
+        env:
+          GH_TOKEN: ${{ github.token }}
+          R: ${{ github.repository }}
+          ONAY: ${{ github.event_name == 'schedule' && 'SIL' || inputs.onay }}
+        run: |
+          CUTOFF=$(date -u -d '12 hours ago' +%s)
+          old() { p=$(date -u -d "$1" +%s 2>/dev/null) && [ -n "$p" ] && [ "$p" -lt "$CUTOFF" ]; }
+          sil() { if [ "$ONAY" = SIL ]; then gh release delete "$1" --repo "$R" --cleanup-tag -y && echo "$2 silindi." | tee -a "$GITHUB_STEP_SUMMARY"; else echo "SİLİNECEK (onay yok): $2"; fi; }
+          # Yönetim kopyası
+          PUB=$(gh release view yonetim-gecici --repo "$R" --json publishedAt -q .publishedAt 2>/dev/null || true) # kopya yoksa bash -e adımı durdurmasın
+          if [ -n "$PUB" ]; then
+            if old "$PUB"; then sil yonetim-gecici "Yönetim kopyası"
+            else echo "Yönetim kopyası henüz 12 saati doldurmadı, atlandı." | tee -a "$GITHUB_STEP_SUMMARY"; fi
+          else echo "Geçici yönetim kopyası yok."; fi
+          # Demo kopyaları: yalnız ön sürüm + başlığında "(geçici)" olanlar
+          gh release list --repo "$R" --limit 100 --json tagName,name,isPrerelease,publishedAt \
+            --jq '.[] | select(.isPrerelease and (.name | endswith("(geçici)"))) | "\(.tagName)\t\(.publishedAt)"' > demo.txt
+          n=0
+          while IFS=$'\t' read -r tag pub; do
+            [ -n "$tag" ] || continue
+            if old "$pub"; then sil "$tag" "Demo kopyası $tag"; n=$((n+1)); fi
+          done < demo.txt
+          [ "$n" -gt 0 ] || echo "12 saatten eski demo kopyası yok." | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$ONAY" = SIL ] || echo "::notice::Onay yok (SIL yazılmadı): geçici kopyalar yalnızca listelendi."
+
+  temizle:
+    if: github.event.schedule != '53 20 * * *'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: release-numbering
+      cancel-in-progress: false
     steps:
       - name: Listele ve (onay varsa) sil
         env:
@@ -43,10 +80,10 @@ jobs:
           LATEST=$(gh api "$R/releases/latest" --jq .tag_name)
           [ -n "$LATEST" ] || { echo "::error::En son sürüm okunamadı; hiçbir şey silinmedi."; exit 1; }
           awk '$3=="false"{print $1" "$2}' hepsi.txt > yayin.txt
-          V='^v1\.[0-9]+$'; D='^v11\.[0-9]+$'
+          V='^v1\.[0-9]+$'
           sirala() { awk '{print $2}' yayin.txt | g -E "$1" | awk -F. '{print $2" "$0}' | sort -rn | awk '{print $2}'; }
           { sirala "$V" | head -2; echo "$LATEST"; } | sort -u > kalan.txt
-          awk '{print $2}' yayin.txt | g -E "$V|$D" | g -vxFf kalan.txt > sil_yayin.txt
+          awk '{print $2}' yayin.txt | g -E "$V" | g -vxFf kalan.txt > sil_yayin.txt
           gh api "$R/git/matching-refs/tags/" --paginate --jq '.[].ref | ltrimstr("refs/tags/")' > etiketler.txt
           awk '{print $2}' hepsi.txt > yayin_etiketleri.txt
           { cat sil_yayin.txt; g -E '^(r[0-9]+|v1\.0\.[0-9]+(-demo)?)$' etiketler.txt | g -vxFf yayin_etiketleri.txt; } | sort -u > sil_etiket.txt
