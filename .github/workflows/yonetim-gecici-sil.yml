@@ -27,7 +27,7 @@ jobs:
           CUTOFF=$(date -u -d '12 hours ago' +%s)
           old() { p=$(date -u -d "$1" +%s 2>/dev/null) && [ -n "$p" ] && [ "$p" -lt "$CUTOFF" ]; }
           # Yönetim kopyası
-          PUB=$(gh release view yonetim-gecici --repo "$R" --json publishedAt -q .publishedAt 2>/dev/null)
+          PUB=$(gh release view yonetim-gecici --repo "$R" --json publishedAt -q .publishedAt 2>/dev/null || true) # kopya yoksa bash -e adımı durdurmasın
           if [ -n "$PUB" ]; then
             if old "$PUB"; then
               gh release delete yonetim-gecici --repo "$R" --cleanup-tag -y && echo "Yönetim kopyası silindi." | tee -a "$GITHUB_STEP_SUMMARY"
