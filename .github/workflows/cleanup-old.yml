@@ -33,6 +33,8 @@ jobs:
     if: github.event.schedule != '0 3 * * 0'
     runs-on: ubuntu-latest
     timeout-minutes: 3
+    permissions:
+      contents: write
     steps:
       - name: 12 saatten eski geçici kopyaları listele ve (onay varsa) sil
         env:
