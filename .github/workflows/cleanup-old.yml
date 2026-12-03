@@ -11,7 +11,7 @@ name: Aile ile Namaz · Eskileri temizle (geçici APK her gün, eskiler pazar)
 #    taslak (draft) ve başka adlı yayınlara dokunulmaz. v1.N'de en yeni 2 kalır (demo v11.N geçici kopyalarını 'gecici' siler); GitHub'ın "en son sürüm"
 #    (latest) olarak gösterdiği yayın hiçbir durumda silinmez.
 #  - Etiketler: yalnızca silinen yayınların etiketleri ve yayını olmayan eski r<N> ve v1.0.N etiketleri.
-#  - Dallar: main, dev, check/son ve dependabot/* dışındaki tüm dallar; son commit'i en yeni 2 dal kalır. Main'e alınmamış commit'i olan dal hiç silinmez.
+#  - Dallar: main ve dependabot/* dışındaki tüm dallar; son commit'i en yeni 2 dal kalır. Main'e alınmamış commit'i olan dal hiç silinmez.
 #  - Çalışma kayıtları: her workflow'un en yeni 5 kaydı kalır (tamamlananlar; çalışan kayda dokunulmaz). Derleme çıktıları: 7 günden eskiler.
 # Herhangi bir API okuması başarısız olursa hiçbir şey silinmez (eksik listeyle silme planı kurulmaz).
 on:
@@ -65,8 +65,10 @@ jobs:
   temizle:
     if: github.event.schedule != '53 20 * * *'
     runs-on: ubuntu-latest
+    # Derlemeyle aynı sırada değil (release-numbering): bekleyen bir derlemeyi iptal etmesin. Sürüm numarası yayın ve
+    # etiketlerin en büyüğünden hesaplanır; temizlik en yenileri korur, numara etkilenmez (3 Aralık 2026).
     concurrency:
-      group: release-numbering
+      group: cleanup-old
       cancel-in-progress: false
     steps:
       - name: Listele ve (onay varsa) sil
@@ -92,7 +94,7 @@ jobs:
           # Dallar: korunanlar dışında hepsi silinir, son commit'i en yeni 2 dal kalır
           gh api graphql -f o="${GITHUB_REPOSITORY%/*}" -f n="${GITHUB_REPOSITORY#*/}" -f query='query($o:String!,$n:String!){repository(owner:$o,name:$n){defaultBranchRef{name} refs(refPrefix:"refs/heads/",first:100){pageInfo{hasNextPage} nodes{name target{... on Commit{committedDate}}}}}}' > dallar.json
           [ "$(jq -r '.data.repository.refs.pageInfo.hasNextPage' dallar.json)" = false ] || { echo "::error::Dal listesi 100'ü aşıyor; eksik listeyle silinmez."; exit 1; }
-          jq -r '.data.repository.refs.nodes[] | select(.target.committedDate != null) | "\(.target.committedDate) \(.name)"' dallar.json | sort -r | awk '{print $2}' | g -vE '^(main|dev|check/son|dependabot/.*)$' | g -vxF "$(jq -r .data.repository.defaultBranchRef.name dallar.json)" | tail -n +3 > sil_dal.txt
+          jq -r '.data.repository.refs.nodes[] | select(.target.committedDate != null) | "\(.target.committedDate) \(.name)"' dallar.json | sort -r | awk '{print $2}' | g -vE '^(main|dependabot/.*)$' | g -vxF "$(jq -r .data.repository.defaultBranchRef.name dallar.json)" | tail -n +3 > sil_dal.txt
           # Yalnız main'e tamamen alınmış dal silinir: main'de olmayan commit'i olan dala dokunulmaz (iş kaybı olmasın).
           # Karşılaştırma okunamazsa iş durur (set -e), hiçbir şey silinmez.
           VARSAYILAN=$(jq -r .data.repository.defaultBranchRef.name dallar.json)

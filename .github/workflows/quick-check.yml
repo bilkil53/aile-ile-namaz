@@ -1,10 +1,14 @@
 name: Aile ile Namaz · Hızlı kontrol (analiz + birim testleri, yayın yok)
 
-# Yalnızca check/* dallarına gönderilince çalışır: büyük değişikliklerde (ör. çeviri) derlemeyi
+# check/* dallarına gönderilince çalışır: büyük değişikliklerde (ör. çeviri) derlemeyi
 # beklemeden kodun hatasız olduğu birkaç dakikada görülür. Hiçbir zaman yayın yapmaz.
+# Paket dosyası değiştiren PR'larda (Dependabot) da çalışır: güncelleme main'e girmeden test edilir
+# (herkese açık depo, Actions dakikası kotadan düşmez; 3 Aralık 2026).
 on:
   push:
     branches: ['check/**']
+  pull_request:
+    paths: ['pubspec.lock', 'pubspec.yaml']
 
 permissions:
   contents: read
