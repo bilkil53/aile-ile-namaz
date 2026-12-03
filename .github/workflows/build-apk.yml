@@ -4,8 +4,9 @@ on:
   push:
     # Demo ve dev kanalları özel depoya taşındı (23 Kasım 2026); burada yalnız main derlenir.
     branches: [main]
-    # Yalnızca belge/web sayfası değişince yeni sürüm çıkmasın
-    paths-ignore: ['docs/**', '**.md']
+    # Yalnızca belge/web sayfası ya da başka bir workflow değişince yeni sürüm çıkmasın
+    # (paths-ignore '!' kabul etmez; bu yüzden paths: önce hepsi, sonra hariçler, en sonda bu dosya geri eklenir).
+    paths: ['**', '!docs/**', '!**.md', '!.github/workflows/**', '.github/workflows/build-apk.yml']
   workflow_dispatch:
 
 permissions:
@@ -44,12 +45,16 @@ jobs:
         run: |
           n=$(tr -dc 0-9 < .github/test-muaf 2>/dev/null || true); n=${n:-0}
           if [ "$GITHUB_REF" = refs/heads/main ] && [ "$n" -gt 0 ]; then
-            echo "TEST_MUAF=1" >> "$GITHUB_ENV"
-            echo "::warning::TEST MUAFİYETİ: ekran testleri (emülatör + güncelleme testi + Test Lab) atlanıyor (kalan hak $n -> $((n-1)))"
             echo "$((n-1))" > .github/test-muaf
             git config user.name github-actions; git config user.email github-actions@users.noreply.github.com
-            git add .github/test-muaf && git commit -q -m "Test muafiyeti: kalan hak $((n-1)) [skip ci]" \
-              && git push -q origin HEAD:main || echo "::warning::Kalan hak yazılamadı; sayaç azalmadı"
+            # Hak önce main'e yazılır; yazılamazsa (ör. main bu arada ilerlediyse) testler atlanmaz.
+            if git add .github/test-muaf && git commit -q -m "Test muafiyeti: kalan hak $((n-1)) [skip ci]" \
+              && git push -q origin HEAD:main; then
+              echo "TEST_MUAF=1" >> "$GITHUB_ENV"
+              echo "::warning::TEST MUAFİYETİ: ekran testleri (emülatör + güncelleme testi + Test Lab) atlanıyor (kalan hak $n -> $((n-1)))"
+            else
+              echo "::warning::Kalan hak yazılamadı; bu derlemede ekran testleri çalışır (hak harcanmadı)."
+            fi
           fi
 
       # Sızıntı taraması: depo geçmişinin tamamında şifre/anahtar aranır; bulunursa iş durur (fail-closed).
