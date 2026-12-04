@@ -148,7 +148,7 @@
 | KVKK | Girişte iki ayrı kutu (Kurul İlke Kararı 2026/347): Aydınlatma Metni (TR/EN, `docs/privacy.html` · `privacy-en.html`) için "okudum ve anladım" beyanı (`profiles.kvkk_consent_at`) ve namaz/kaza kayıtları ile dua mesajları (din bilgisi, md. 6) için ayrı Açık Rıza Metni (`#acik-riza`; tarih `profiles.acik_riza_at`, yalnızca `record_acik_riza()` ile). Yurt dışı aktarım için standart sözleşme Play öncesi yapılacak (`docs/PLAY_STORE.md`) |
 | İmza anahtarı | GitHub Secrets'ta; repoda değil |
 | İmza kontrolü | Uygulama açılışta kendi sertifikasının SHA-256 parmak izini derlemede gömülen değerle (`--dart-define=EXPECTED_SIG`) karşılaştırır; uymazsa uyarı (şimdilik engellemez). Play imzası eklendiğinde iki değer olur |
-| Hata kayıtları | Anonim; uygulama okuyamaz, sadece yazabilir; 14 gün sonra silinir |
+| Hata kayıtları | Anonim; uygulama okuyamaz, sadece yazabilir; 30 gün sonra silinir |
 
 📄 [Gizlilik Politikası](https://bilkil53.github.io/aile-ile-namaz/privacy.html) · 🗑 [Hesap silme](https://bilkil53.github.io/aile-ile-namaz/delete-account.html) · 🏪 [Play Store rehberi](docs/PLAY_STORE.md)
 
