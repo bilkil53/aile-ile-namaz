@@ -1,8 +1,9 @@
 name: Aile ile Namaz · Eskileri temizle (geçici APK her gün, eskiler pazar)
 
 # Bu depodan silinecek her şeyi yalnız bu dosya siler (özel deponun temizliği yalnız kendi deposuna dokunur).
-# Geçici APK'lar (job 'gecici'): özel depo her yeşil derlemede APK'yı buraya geçici ön sürüm olarak koyar
-# (GitHub girişi olmadan indirmek için): yönetim 'yonetim-gecici', demo 'v11.N' (başlıkta "(geçici)"). Her gün
+# Geçici APK'lar (job 'gecici'): özel depo APK'yı buraya geçici ön sürüm olarak koyar (GitHub girişi olmadan
+# indirmek için): yönetim her yeşil derlemede 'yonetim-gecici'; demo her yayında 'v11.N' (başlıkta "(geçici)";
+# testlerden önce konur, test kırmızı olsa da kalır, düzeltme yayını yapılır). Her gün
 # 23:53'te (Türkiye) 12 saatten eski geçici kopyalar silinir. GitHub zamanlaması saatlerce gecikebildiği için yaş
 # sınırı var; aynı gece konan taze kopya silinmez. Kalıcı kopyalar özel depoda.
 # Eskiler (job 'temizle'): her pazar 00:07'de (İstanbul) kendiliğinden çalışır ve siler; elle de başlatılabilir.
@@ -30,7 +31,9 @@ permissions:
 
 jobs:
   gecici:
-    if: github.event.schedule != '7 21 * * 6'
+    # Zamanlamayla yalnız kendi cron'unda çalışır (cron değişirse buradaki metin de değişmeli; unutulursa iş çalışmaz,
+    # iki iş birbirinin saatinde çalışmaz). Elle başlatmada iki iş de çalışır.
+    if: github.event_name != 'schedule' || github.event.schedule == '53 20 * * *'
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:
@@ -63,7 +66,7 @@ jobs:
           [ "$ONAY" = SIL ] || echo "::notice::Onay yok (SIL yazılmadı): geçici kopyalar yalnızca listelendi."
 
   temizle:
-    if: github.event.schedule != '53 20 * * *'
+    if: github.event_name != 'schedule' || github.event.schedule == '7 21 * * 6'
     runs-on: ubuntu-latest
     # Derlemeyle aynı sırada değil (release-numbering): bekleyen bir derlemeyi iptal etmesin. Sürüm numarası yayın ve
     # etiketlerin en büyüğünden hesaplanır; temizlik en yenileri korur, numara etkilenmez (3 Aralık 2026).
@@ -81,12 +84,15 @@ jobs:
           # grep eşleşme bulamazsa (çıkış 1) hata sayılmaz; gerçek hata (2) işi durdurur
           g() { grep "$@" || [ $? -eq 1 ]; }
           gh api "$R/releases?per_page=100" --paginate --jq '.[] | "\(.id) \(.tag_name) \(.draft)"' > hepsi.txt
-          LATEST=$(gh api "$R/releases/latest" --jq .tag_name)
-          [ -n "$LATEST" ] || { echo "::error::En son sürüm okunamadı; hiçbir şey silinmedi."; exit 1; }
+          # "En son sürüm" yoksa (yalnız ön sürüm varken GitHub 404 döner) korunacak ek yayın yoktur; başka hata işi durdurur.
+          if ! LATEST=$(gh api "$R/releases/latest" --jq .tag_name 2> latest_hata.txt); then
+            grep -q 'HTTP 404' latest_hata.txt || { cat latest_hata.txt; echo "::error::En son sürüm okunamadı; hiçbir şey silinmedi."; exit 1; }
+            LATEST=""
+          fi
           awk '$3=="false"{print $1" "$2}' hepsi.txt > yayin.txt
           V='^v1\.[0-9]+$'
           sirala() { awk '{print $2}' yayin.txt | g -E "$1" | awk -F. '{print $2" "$0}' | sort -rn | awk '{print $2}'; }
-          { sirala "$V" | head -2; echo "$LATEST"; } | sort -u > kalan.txt
+          { sirala "$V" | head -2; [ -z "$LATEST" ] || echo "$LATEST"; } | sort -u > kalan.txt
           awk '{print $2}' yayin.txt | g -E "$V" | g -vxFf kalan.txt > sil_yayin.txt
           gh api "$R/git/matching-refs/tags/" --paginate --jq '.[].ref | ltrimstr("refs/tags/")' > etiketler.txt
           awk '{print $2}' hepsi.txt > yayin_etiketleri.txt
@@ -100,8 +106,10 @@ jobs:
           VARSAYILAN=$(jq -r .data.repository.defaultBranchRef.name dallar.json)
           : > sil_dal_kesin.txt
           while read -r b; do
-            ileri=$(gh api "$R/compare/$VARSAYILAN...$b" --jq .ahead_by)
-            if [ "$ileri" = 0 ]; then echo "$b" >> sil_dal_kesin.txt; else echo "KORUNAN dal (main'de olmayan $ileri commit): $b"; fi
+            # ahead_by 0 iken dalın ucu ortak atadır (merge_base); silmeden önce uç yeniden okunur
+            k=$(gh api "$R/compare/$VARSAYILAN...$b" --jq '"\(.ahead_by) \(.merge_base_commit.sha)"')
+            read -r ileri uc <<< "$k"
+            if [ "$ileri" = 0 ]; then echo "$b $uc" >> sil_dal_kesin.txt; else echo "KORUNAN dal (main'de olmayan $ileri commit): $b"; fi
           done < sil_dal.txt
           mv sil_dal_kesin.txt sil_dal.txt
           gh api "$R/actions/runs?per_page=100" --paginate \
@@ -115,19 +123,23 @@ jobs:
           echo "KALACAK sürümler:"; cat kalan.txt
           echo "SİLİNECEK yayınlar ($(wc -l < sil_yayin.txt)):"; cat sil_yayin.txt
           echo "SİLİNECEK etiketler ($(wc -l < sil_etiket.txt)):"; cat sil_etiket.txt
-          echo "SİLİNECEK dallar ($(wc -l < sil_dal.txt)):"; cat sil_dal.txt
+          echo "SİLİNECEK dallar ($(wc -l < sil_dal.txt)):"; awk '{print $1}' sil_dal.txt
           echo "SİLİNECEK çalışma kaydı: $(wc -l < sil_kayit.txt) (her workflow'dan en yeni 3 kalır)"
           echo "SİLİNECEK derleme çıktısı: $(wc -l < sil_cikti.txt) (7 günden eski)"
           if [ "$ONAY" != "SIL" ]; then echo "::notice::Onay yok (SIL yazılmadı): yalnızca liste gösterildi, hiçbir şey silinmedi."; exit 0; fi
           hata=0
-          sil() { if gh api -X DELETE "$1" > /dev/null; then echo "silindi: $2"; else echo "::warning::silinemedi: $2"; hata=$((hata+1)); fi; }
+          # 3. değer verilirse (sessiz) yalnız "silindi" satırı yazılmaz; "silinemedi" uyarısı her zaman görünür
+          sil() { if gh api -X DELETE "$1" > /dev/null; then [ -n "${3:-}" ] || echo "silindi: $2"; else echo "::warning::silinemedi: $2"; hata=$((hata+1)); fi; }
           while read -r tag; do
             id=$(awk -v t="$tag" '$2==t{print $1}' yayin.txt)
             sil "$R/releases/$id" "yayın $tag"
           done < sil_yayin.txt
           while read -r tag; do sil "$R/git/refs/tags/$tag" "etiket $tag"; done < sil_etiket.txt
-          while read -r b; do sil "$R/git/refs/heads/$b" "dal $b"; done < sil_dal.txt
-          while read -r id; do sil "$R/actions/artifacts/$id" "çıktı $id" > /dev/null; done < sil_cikti.txt
-          while read -r id; do sil "$R/actions/runs/$id" "kayıt $id" > /dev/null; done < sil_kayit.txt
+          while read -r b uc; do
+            simdi=$(gh api "$R/git/ref/heads/$b" --jq .object.sha 2>/dev/null || true)
+            if [ "$simdi" = "$uc" ]; then sil "$R/git/refs/heads/$b" "dal $b"; else echo "KORUNAN dal (liste sonrası değişti ya da okunamadı): $b"; fi
+          done < sil_dal.txt
+          while read -r id; do sil "$R/actions/artifacts/$id" "çıktı $id" sessiz; done < sil_cikti.txt
+          while read -r id; do sil "$R/actions/runs/$id" "kayıt $id" sessiz; done < sil_kayit.txt
           echo "Kalan yayınlar:"; gh api "$R/releases?per_page=100" --jq '.[].tag_name'
           if [ "$hata" -gt 0 ]; then echo "::error::$hata öğe silinemedi (yukarıdaki uyarılara bakın)."; exit 1; fi
