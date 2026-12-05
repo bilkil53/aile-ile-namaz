@@ -19,6 +19,7 @@ void main() {
     'lk': '{"FAJR":[3,1]}',
     'myName': 'Ali',
     'familySnapshot': '{}',
+    'childWeek': '{}',
     'cuma.myGender': 'm',
   };
   const deviceData = <String, Object>{'cityName': 'Ankara', 'pt_2026-11-08': '{}', 'familyAlerts': true};

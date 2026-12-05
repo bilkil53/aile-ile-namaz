@@ -235,7 +235,8 @@ Deno.serve(async (req) => {
       const saRaw = Deno.env.get("FCM_SERVICE_ACCOUNT");
       if (!saRaw) return Response.json({ skipped: "FCM_SERVICE_ACCOUNT yok" });
       const { data: prof } = await db.from("profiles").select("pro_paid_until").eq("id", renewal_user).maybeSingle();
-      const until = prof?.pro_paid_until ? new Date(prof.pro_paid_until) : null;
+      const paidUntil = prof?.pro_paid_until ?? null;
+      const until = paidUntil ? new Date(paidUntil) : null;
       const days = until ? Math.ceil((until.getTime() - Date.now()) / 86_400_000) : 0;
       if (!until || days < 1 || days > 7) return Response.json({ skipped: "süre uygun değil" });
       const { data: devs } = await db.from("devices").select("fcm_token, lang").eq("user_id", renewal_user);
@@ -260,8 +261,9 @@ Deno.serve(async (req) => {
         }).catch(() => null);
         if (res?.ok) ok++;
       }));
-      // İşaret yalnız en az bir cihaza ulaşınca yazılır; ulaşmazsa ertesi gün yeniden denenir
-      if (ok > 0) await db.from("profiles").update({ pro_renewal_notified_until: until.toISOString() }).eq("id", renewal_user);
+      // İşaret yalnız en az bir cihaza ulaşınca yazılır; ulaşmazsa ertesi gün yeniden denenir.
+      // Ham değer yazılır: Date milisaniyeye yuvarlar, mikrosaniyeli pro_paid_until ile eşleşmez ve hatırlatma her gün tekrarlanır.
+      if (ok > 0) await db.from("profiles").update({ pro_renewal_notified_until: paidUntil }).eq("id", renewal_user);
       return Response.json({ sent: ok });
     }
 

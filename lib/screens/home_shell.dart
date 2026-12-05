@@ -85,11 +85,18 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       if (!isGuest) {
         unawaited(_consentCheck());
         unawaited(Pro.init().then((_) => Pro.loadRequests()));
+        unawaited(Repo.reportAppVersion()); // yönetim ekranında sürüm görünür
         if (LocalStore.guestMode) await LocalStore.setGuestMode(false);
         // Ağ işlerini arka planda başlat (internet yavaş/yoksa ekranı bekletmez)
         unawaited(() async {
-          await Repo.syncNow();
-          await _listenFamily();
+          // Biri hata verir ya da takılırsa (internet yok) cihaz kaydı yine denenir; yoksa Ayarlar'daki
+          // aile bildirimi satırı "Kontrol ediliyor…"da kalırdı
+          try {
+            await Repo.syncNow().timeout(const Duration(seconds: 20));
+          } catch (_) {}
+          try {
+            await _listenFamily().timeout(const Duration(seconds: 20));
+          } catch (_) {}
           // Uygulama kapalıyken de aile bildirimleri için cihazı kaydet (FCM)
           await Push.register();
         }());

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
@@ -5,7 +6,7 @@ import 'package:timezone/timezone.dart' as tz;
 import 'content/approaching_quotes.dart';
 import 'content/daily_content.dart';
 import 'lang.dart';
-import 'data.dart' show todayStr;
+import 'data.dart' show isGuest, todayStr;
 import 'local_store.dart';
 import 'prayer_times.dart';
 import 'dini_gunler.dart';
@@ -50,10 +51,10 @@ class Notifications {
     try {
       await init();
       await _plugin.show(
-        1000 + (id % 100000),
-        title,
-        body,
-        NotificationDetails(
+        id: 1000 + (id % 100000),
+        title: title,
+        body: body,
+        notificationDetails: NotificationDetails(
           android: AndroidNotificationDetails(
             _familyChannel.channelId,
             _familyChannel.channelName,
@@ -76,10 +77,10 @@ class Notifications {
     try {
       await init();
       await _plugin.show(
-        id,
-        title,
-        body,
-        NotificationDetails(
+        id: id,
+        title: title,
+        body: body,
+        notificationDetails: NotificationDetails(
           android: AndroidNotificationDetails(
             'ozel_hatirlatma',
             t('Özel hatırlatmalar', 'Personal reminders'),
@@ -96,13 +97,38 @@ class Notifications {
     }
   }
 
+  /// Reise yıllık "15 yaş altı simgesi" kontrolü: her yıl 11 Ocak 20:00. Kimlik 400 yönetilen aralığın
+  /// dışında (vakit hatırlatmaları yeniden kurulurken silinmez). [on] false ya da ücretsizde kaldırılır.
+  static const kidAgeCheckId = 400;
+  static Future<void> scheduleKidAgeCheck(bool on) async {
+    try {
+      await init();
+      if (!on || Pro.isDemo) {
+        await _plugin.cancel(id: kidAgeCheckId);
+        return;
+      }
+      await _schedule(kidAgeCheckId, t('🌱 Çocukların yaşını kontrol et', '🌱 Check your children\'s ages'),
+          t('Yeni yıl geldi. Aile sekmesinde "15 yaş altı" simgeli çocuklarının hâlâ 15 yaşından küçük olduğunu kontrol et; büyüyenin simgesini değiştir.',
+              'A new year has begun. On the Family tab, check that children with the "under 15" icon are still under 15; change the icon of any who have grown up.'),
+          kidAgeCheckAt(DateTime.now()), _familyChannel);
+    } catch (e) {
+      Log.warn('yaş hatırlatması', e);
+    }
+  }
+
+  /// Bir sonraki 11 Ocak 20:00 (kullanıcı kararı).
+  static DateTime kidAgeCheckAt(DateTime now) {
+    final at = DateTime(now.year, 1, 11, 20);
+    return at.isAfter(now) ? at : DateTime(now.year + 1, 1, 11, 20);
+  }
+
   static Future<void> init() => _initF ??= _init();
 
   static Future<void> _init() async {
     tzdata.initializeTimeZones();
     tz.setLocalLocation(tz.getLocation('Europe/Istanbul'));
     await _plugin.initialize(
-      const InitializationSettings(
+      settings: const InitializationSettings(
         android: AndroidInitializationSettings('@mipmap/ic_launcher'),
       ),
     );
@@ -141,10 +167,10 @@ class Notifications {
     try {
       await init();
       await _plugin.show(
-        9999,
-        t('🔔 Test bildirimi', '🔔 Test notification'),
-        t('Bildirimler bu telefonda çalışıyor ✓', 'Notifications work on this phone ✓'),
-        NotificationDetails(
+        id: 9999,
+        title: t('🔔 Test bildirimi', '🔔 Test notification'),
+        body: t('Bildirimler bu telefonda çalışıyor ✓', 'Notifications work on this phone ✓'),
+        notificationDetails: NotificationDetails(
           android: AndroidNotificationDetails(
             _familyChannel.channelId,
             _familyChannel.channelName,
@@ -186,19 +212,141 @@ class Notifications {
   static int followUpId(DateTime day, int prayerIndex) =>
       200 + (DateTime.utc(day.year, day.month, day.day).difference(DateTime.utc(2020)).inDays % 10) * 5 + prayerIndex;
 
-  /// Vakit "Kıldı" işaretlenince o günün "kıldın mı?" bildirimi iptal edilir.
+  /// "Kıldın mı?" metni. Misafir işaretleyemez: ona giriş yapmayı önerir (giriş/çıkışta yeniden kurulur).
+  static String followUpBody({required bool guest}) => guest
+      ? t('Giriş yaparsan kıldığın vakitleri işaretleyip ailenle birlikte takip edebilirsin. Henüz kılmadıysan vakit devam ediyor, haydi. 🌿',
+          'Sign in to mark the prayers you have prayed and follow along with your family. If not yet, there is still time. Come, let us pray. 🌿')
+      : t('Kıldıysan "Kıldı" diye işaretle, Allah kabul etsin. Henüz kılmadıysan vakit devam ediyor, haydi. 🌿',
+          'If you have prayed, mark it as prayed, may Allah accept it. If not yet, there is still time. Come, let us pray. 🌿');
+
+  /// Muaf haftası: kullanıcı bir günde en az 2 vakti kendisi Muaf işaretlerse o gün ve sonraki 7 gün
+  /// "N dakika kaldı" ve "kıldın mı?" bildirimleri kurulmaz; aile, günün ayeti ve mübarek gün bildirimleri sürer.
+  /// Başlangıç yalnız dokunulan telefonda saklanır (aynı hesabın öbür cihazı otomatik Muaf'ları elle sayıp
+  /// haftayı sonsuza uzatmasın). En yeni 2-Muaf günü sayılır. Hafta içinde en son vakitteki elle işaret
+  /// Kıldı / Kılmadı ise otomatik Muaf yazımı durur (hatırlatmalar yine 7. güne kadar susar); başlangıç gününde
+  /// Muaf 2'nin altına inerse hafta biter ve o günden beri otomatik yazılanlar geri alınır.
+  static const muafWeekDays = 7;
+  static const _kStart = 'muaf.start', _kAuto = 'muaf.auto';
+
+  static bool muafDay(Map<String, PrayerStatus> day) =>
+      day.values.where((s) => s == PrayerStatus.excused).length >= 2;
+
+  /// Süren Muaf haftasının başlangıcı (bu telefonda); yoksa ya da bittiyse null.
+  static DateTime? muafStart([DateTime? now]) {
+    final d = DateTime.tryParse(AppSettings.prefs.getString(_kStart) ?? '');
+    return inMuafWeek(now ?? DateTime.now(), d) ? d : null;
+  }
+
+  /// Otomatik Muaf durdu mu? Hafta içinde ([start]–[today]) en son vakitteki elle işaret ([dayOf]: otomatikler
+  /// hariç) Kıldı / Kılmadı ise evet. Kıldı → Kılmadı → Muaf döngüsü ve Muaf'lardan önceki vakte Kıldı durdurmaz.
+  static bool muafStoppedOn(DateTime today, DateTime start, Map<String, PrayerStatus> Function(String date) dayOf) {
+    for (var d = DateTime(today.year, today.month, today.day); !d.isBefore(start); d = DateTime(d.year, d.month, d.day - 1)) {
+      final m = dayOf(dateKey(d));
+      for (final k in prayerKeys.reversed) {
+        final s = m[k] ?? PrayerStatus.none;
+        if (s != PrayerStatus.none) return s == PrayerStatus.prayed || s == PrayerStatus.missed;
+      }
+    }
+    return false;
+  }
+
+  /// Bugünün vakti girmemiş boş vakitleri Muaf olacak mı? (hafta sürüyor ve otomatik Muaf durmadı)
+  static bool muafAhead() {
+    final now = DateTime.now();
+    final start = muafStart(now);
+    return start != null && !muafStoppedOn(now, start, manualDays(LocalStore.day, autoMuafSlots()));
+  }
+
+  /// Elle yapılan işaretten sonra Muaf haftasının yeni başlangıcı (saf kural). [before]/[after]: o günün
+  /// kullanıcı işaretleri (otomatik Muaf'lar hariç). [undo]: başlangıç gününde hafta geri alındı.
+  static ({DateTime? start, bool undo}) muafAfterMark({
+    required DateTime? start,
+    required DateTime day,
+    required Map<String, PrayerStatus> before,
+    required Map<String, PrayerStatus> after,
+  }) {
+    final d = DateTime(day.year, day.month, day.day);
+    if (!muafDay(before) && muafDay(after)) return (start: start == null || !d.isBefore(start) ? d : start, undo: false);
+    if (muafDay(before) && !muafDay(after) && start != null && d == start) return (start: null, undo: true);
+    return (start: start, undo: false);
+  }
+
+  /// [muafAfterMark] sonucunu telefona yazar. Dönüş: hafta başladı/bitti mi; geri alındıysa başlangıç günü.
+  static Future<({bool changed, String? undoFrom})> onManualMark(
+      DateTime day, Map<String, PrayerStatus> before, Map<String, PrayerStatus> after) async {
+    final start = muafStart();
+    final r = muafAfterMark(start: start, day: day, before: before, after: after);
+    if (r.start == start) return (changed: false, undoFrom: null);
+    if (r.start == null) {
+      await AppSettings.prefs.remove(_kStart);
+    } else {
+      await AppSettings.prefs.setString(_kStart, dateKey(r.start!));
+    }
+    return (changed: true, undoFrom: r.undo ? dateKey(start!) : null);
+  }
+
+  /// Muaf haftasında otomatik yazılan vakitler ('tarih|vakit'): elle işaret sayılmazlar.
+  static Set<String> autoMuafSlots() => (AppSettings.prefs.getStringList(_kAuto) ?? const []).toSet();
+
+  /// Otomatik yazılan vakti kaydeder ya da (kullanıcı o vakte dokununca) kayıttan siler; 9 günden eskiler budanır.
+  static Future<void> markAutoMuaf(String date, String key, bool auto) async {
+    final set = autoMuafSlots();
+    final slot = '$date|$key';
+    if (auto ? !set.add(slot) : !set.remove(slot)) return;
+    final now = DateTime.now();
+    final oldest = dateKey(DateTime(now.year, now.month, now.day - muafWeekDays - 2));
+    set.removeWhere((s) => s.compareTo(oldest) < 0);
+    await AppSettings.prefs.setStringList(_kAuto, set.toList()..sort());
+  }
+
+  /// Gün okuyucu: kullanıcının kendi işaretleri (otomatik yazılan Muaf'lar çıkarılır).
+  static Map<String, PrayerStatus> Function(String date) manualDays(
+      Map<String, PrayerStatus> Function(String date) dayOf, Set<String> auto) =>
+      (date) => Map.of(dayOf(date))
+        ..removeWhere((k, v) => v == PrayerStatus.excused && auto.contains('$date|$k'));
+
+  /// Muaf haftasında [day] gününe yazılacak boş vakitler: vakti girmiş ([arrived]) boş vakitler;
+  /// başlangıç gününde ([startDay]) ilk Muaf'tan öncekiler hariç (kılınmamış vakit gizlenmesin).
+  static List<String> autoMuafKeys(Map<String, PrayerStatus> day,
+      {required bool startDay, required bool Function(String key) arrived}) {
+    final first = startDay ? prayerKeys.indexWhere((k) => day[k] == PrayerStatus.excused) + 1 : 0;
+    return [
+      for (final k in prayerKeys.skip(first))
+        if ((day[k] ?? PrayerStatus.none) == PrayerStatus.none && arrived(k)) k,
+    ];
+  }
+
+  static String dateKey(DateTime d) =>
+      '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  /// [day] Muaf haftasında mı? (başlangıç günü dahil, sonraki 7 gün)
+  static bool inMuafWeek(DateTime day, DateTime? start) {
+    if (start == null) return false;
+    final n = DateTime.utc(day.year, day.month, day.day).difference(DateTime.utc(start.year, start.month, start.day)).inDays;
+    return n >= 0 && n <= muafWeekDays;
+  }
+
+  /// Vakit işaretlenince (Kıldı / Kılmadı / Muaf) o günün "kıldın mı?" bildirimi iptal edilir.
   static Future<void> cancelFollowUp(DateTime day, String prayerKey) async {
     final i = prayerKeys.indexOf(prayerKey);
     if (i < 0) return;
     try {
       await init();
-      await _plugin.cancel(followUpId(day, i));
+      await _plugin.cancel(id: followUpId(day, i));
     } catch (e) {
       Log.warn('kıldın mı iptali', e);
     }
   }
 
   static Future<void>? _running;
+  static Timer? _soon;
+
+  /// Vakit işaretlenince kısa gecikmeyle (peş peşe dokunuşlarda tek sefer) yeniden kurar:
+  /// "Bekliyor"a geri alınan vaktin "kıldın mı?" bildirimi ve kurulum sırasında yapılan işaret için.
+  static void rescheduleSoon() {
+    _soon?.cancel();
+    _soon = Timer(const Duration(seconds: 5), () => unawaited(reschedule()));
+  }
 
   /// Önümüzdeki 10 günün hatırlatmalarını yeniden kurar. Aynı anda iki kez çalışmaz (çağrılar sıraya girer).
   static Future<void> reschedule() async {
@@ -240,13 +388,14 @@ class Notifications {
       }
       final now = DateTime.now();
       final lead = AppSettings.reminderMinutes;
+      final muafFrom = muafStart(now); // Muaf haftası: namaz hatırlatmaları kurulmaz
       var id = 1;
       // 10 gün ileri: uygulama 10 gün açılmasa da hatırlatmalar sürer (≈70 alarm; Android sınırı 500)
       for (var d = 0; d < 10; d++) {
         final day = DateTime(now.year, now.month, now.day).add(Duration(days: d));
         if (AppSettings.prayerReminders) {
           final pt = await PrayerTimesService.forDate(day);
-          final friday = day.weekday == DateTime.friday;
+          final friday = day.weekday == DateTime.friday && !AppSettings.isFemale; // Cuma kadına farz değil: normal Öğle
           final list = [
             (prayerLabels['fajr']!, 'fajr', pt.imsak),
             (friday ? t('Cuma Namazı', 'Friday Prayer') : prayerLabels['dhuhr']!, friday ? 'cuma' : 'dhuhr', pt.ogle),
@@ -254,9 +403,11 @@ class Notifications {
             (prayerLabels['maghrib']!, 'maghrib', pt.aksam),
             (prayerLabels['isha']!, 'isha', pt.yatsi),
           ];
+          final marks = d == 0 ? LocalStore.day(todayStr()) : const <String, PrayerStatus>{};
+          final quiet = inMuafWeek(day, muafFrom);
           for (final (i, (name, key, hhmm)) in list.indexed) {
             final at = pt.at(hhmm).subtract(Duration(minutes: lead));
-            if (at.isAfter(now)) {
+            if (at.isAfter(now) && !quiet) {
               // Vakte özel hadis / ayet / dua (gün gün döner)
               final quotes = approachingQuotes[key] ?? _pool;
               final q = quotes[(_dayOfYear(day) + day.year) % quotes.length];
@@ -271,15 +422,14 @@ class Notifications {
                   : t('Haydi namaza 🤲', 'Come to prayer 🤲');
               plan.add((id, title, '$lead2\n\n${q.title}: ${q.text}\n— ${q.source}', at, _prayerChannel));
             }
-            // Vakit girişinden 33 dk sonra: bugün zaten "Kıldı" işaretliyse kurulmaz
+            // Vakit girişinden 33 dk sonra: bugün zaten işaretliyse (Kıldı / Kılmadı / Muaf) kurulmaz
             final followAt = pt.at(hhmm).add(const Duration(minutes: followUpMinutes));
-            final done = d == 0 && LocalStore.day(todayStr())[prayerKeys[i]] == PrayerStatus.prayed;
-            if (followAt.isAfter(now) && !done) {
+            final done = (marks[prayerKeys[i]] ?? PrayerStatus.none) != PrayerStatus.none;
+            if (followAt.isAfter(now) && !done && !quiet) {
               plan.add((
                 followUpId(day, i),
                 t('🤲 $name namazını kıldın mı?', '🤲 Have you prayed $name?'),
-                t('Kıldıysan "Kıldı" diye işaretle, Allah kabul etsin. Henüz kılmadıysan vakit devam ediyor, haydi. 🌿',
-                    'If you have prayed, mark it as prayed, may Allah accept it. If not yet, there is still time. Come, let us pray. 🌿'),
+                followUpBody(guest: isGuest),
                 followAt,
                 _prayerChannel,
               ));
@@ -336,7 +486,7 @@ class Notifications {
       final keep = {for (final p in plan) p.$1};
       final pending = await _plugin.pendingNotificationRequests();
       for (final r in pending) {
-        if (isManagedId(r.id) && !keep.contains(r.id)) await _plugin.cancel(r.id);
+        if (isManagedId(r.id) && !keep.contains(r.id)) await _plugin.cancel(id: r.id);
       }
     } catch (e) {
       Log.warn('eski hatırlatma temizliği', e);
@@ -358,14 +508,13 @@ class Notifications {
       styleInformation: BigTextStyleInformation(body, contentTitle: title),
     );
     return _plugin.zonedSchedule(
-      id,
-      title,
-      body,
-      tz.TZDateTime.from(at, tz.local),
-      NotificationDetails(android: details),
+      id: id,
+      title: title,
+      body: body,
+      scheduledDate: tz.TZDateTime.from(at, tz.local),
+      notificationDetails: NotificationDetails(android: details),
       // Tam zamanında: izin varsa kesin alarm, yoksa Android'in esnek zamanlaması
       androidScheduleMode: _exact ? AndroidScheduleMode.exactAllowWhileIdle : AndroidScheduleMode.inexactAllowWhileIdle,
-      uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
     );
   }
 }

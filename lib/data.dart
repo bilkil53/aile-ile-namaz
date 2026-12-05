@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:intl/intl.dart' show DateFormat;
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'all_prayed.dart';
@@ -209,22 +210,20 @@ class Repo {
 
   // ---- Namaz durumları ----
   /// Kendi kaydım: sunucudan (olmazsa telefondaki son bilinen + bekleyenler). Gezintide boş.
+  /// Başkasının Muaf'ı boş döner: yalnız kişinin kendisi görür (aile verisi family_day_prayers işlevinden,
+  /// sunucu da gizler; işlev henüz yoksa doğrudan okunur ve burada gizlenir).
   static Future<Map<String, Map<String, PrayerStatus>>> dayPrayers(
       List<String> userIds, String date) async {
     if (userIds.isEmpty) return {};
     if (isGuest) return {myId: LocalStore.day(date)};
     try {
-      final rows = await supa
-          .from('daily_prayers')
-          .select()
-          .eq('prayer_date', date)
-          .inFilter('user_id', userIds)
-          .timeout(const Duration(seconds: 8));
+      final rows = await _dayRows(userIds, date).timeout(const Duration(seconds: 8));
       final out = <String, Map<String, PrayerStatus>>{};
       for (final r in rows) {
-        out[r['user_id'] as String] = {
-          for (final k in prayerKeys) k: PrayerStatusX.parse(r[k] as String?),
-        };
+        final uid = r['user_id'] as String;
+        if (!userIds.contains(uid)) continue;
+        final m = {for (final k in prayerKeys) k: PrayerStatusX.parse(r[k] as String?)};
+        out[uid] = uid == myId ? m : hideExcused(m);
       }
       // Bekleyen (gönderilmemiş) kendi işaretlerimi üstüne koy
       final mine = {...?out[myId], ..._pendingFor(date)};
@@ -235,6 +234,21 @@ class Repo {
       return out;
     } catch (_) {
       if (userIds.contains(myId)) return {myId: LocalStore.day(date)};
+      rethrow;
+    }
+  }
+
+  /// Yalnız kendi satırım: doğrudan tablo. Aile: family_day_prayers (sunucu Muaf'ı gizler); işlev bu sunucuda
+  /// henüz yoksa (PGRST202 / 42883) eski yola düşülür. Ağ ve diğer hatalar olduğu gibi fırlatılır.
+  static Future<List<Map<String, dynamic>>> _dayRows(List<String> userIds, String date) async {
+    Future<List<Map<String, dynamic>>> direct() =>
+        supa.from('daily_prayers').select().eq('prayer_date', date).inFilter('user_id', userIds);
+    if (userIds.every((u) => u == myId)) return direct();
+    try {
+      final rows = await supa.rpc('family_day_prayers', params: {'p_date': date});
+      return (rows as List).cast<Map<String, dynamic>>();
+    } on PostgrestException catch (e) {
+      if (e.code == 'PGRST202' || e.code == '42883') return direct();
       rethrow;
     }
   }
@@ -261,6 +275,30 @@ class Repo {
     };
   }
 
+  /// Ebeveynin (reis / eşi) 15 yaş altı çocuklarının haftalık yıldızı: çocuk → (yıldız, tam gün, muaf vakit, hediye verildi).
+  /// Yetki ve hafta kontrolü sunucuda (geçiş 58); günlük ayrıntı gelmez.
+  static Future<Map<String, (int, int, int, bool)>> childWeek(String poolId, DateTime weekStart) async {
+    final rows = await supa.rpc('child_week_stars', params: {
+      'p_pool': poolId,
+      'p_week_start': DateFormat('yyyy-MM-dd').format(weekStart),
+    }).timeout(const Duration(seconds: 10));
+    return {
+      for (final r in (rows as List).cast<Map<String, dynamic>>())
+        r['child_id'] as String: (
+          (r['stars'] as num).toInt(),
+          (r['full_days'] as num).toInt(),
+          (r['excused'] as num).toInt(),
+          r['given'] == true,
+        ),
+    };
+  }
+
+  /// "Hediye verildi": reis ve eşi için ortak işaret; kart o hafta için kalkar.
+  static Future<void> markChildRewardGiven(String poolId, String childId, DateTime weekStart) => supa.rpc(
+        'mark_child_reward_given',
+        params: {'p_pool': poolId, 'p_child': childId, 'p_week_start': DateFormat('yyyy-MM-dd').format(weekStart)},
+      ).timeout(const Duration(seconds: 10));
+
   /// Üye olunan havuz kimlikleri (önbellekli; havuz değişince [invalidatePools]).
   static List<String>? _poolIds;
   static void invalidatePools() => _poolIds = null;
@@ -276,6 +314,22 @@ class Repo {
   /// Sunucu bir kaydı kalıcı olarak reddettiğinde artar; ekran "kaydedilemedi" bilgisini gösterir.
   static final rejectNotice = ValueNotifier<int>(0);
 
+  /// Muaf haftası geri alındı: [from] gününden beri otomatik yazılan Muaf'lar (sunucunun kabul ettiği
+  /// günlerde) Bekliyor'a döner; önceki haftanınkiler kalır.
+  static Future<void> _undoAutoMuaf(String from) async {
+    final now = DateTime.now();
+    for (final slot in Notifications.autoMuafSlots()) {
+      final i = slot.indexOf('|');
+      final date = slot.substring(0, i), key = slot.substring(i + 1);
+      if (date.compareTo(from) < 0) continue;
+      if (isPrayerDateWritable(date, now) && LocalStore.day(date)[key] == PrayerStatus.excused) {
+        await setPrayer(key: key, status: PrayerStatus.none, date: date); // elle yazım kaydı da siler
+      } else {
+        await Notifications.markAutoMuaf(date, key, false);
+      }
+    }
+  }
+
   /// Bir vakti kaydeder. Önce telefona yazılır; aile bildirimi 15 sn, buluta yazma 20 sn sonra
   /// son duruma göre yapılır (hızlı değiştirmelerde tek yazma, tek bildirim). İnternet yoksa kayıt
   /// telefonda bekler ve bağlantı gelince arka planda otomatik gönderilir. Kullanıcıya uyarı
@@ -285,15 +339,30 @@ class Repo {
     required String key,
     required PrayerStatus status,
     String? date,
+    bool autoMuaf = false, // Muaf haftasında otomatik yazım (haftayı başlatmaz)
   }) async {
     // Gezinti (misafir) modunda kayıt yapılmaz. Ekranlar zaten giriş penceresi gösterir; burası son güvence.
     if (isGuest) return false;
     final day = date ?? todayStr();
+    final before = Notifications.manualDays(LocalStore.day, Notifications.autoMuafSlots())(day);
     await LocalStore.setPrayer(day, key, status);
+    await LocalStore.enqueue({'t': 'prayer', 'date': day, 'key': key, 'status': status.code});
+    await Notifications.markAutoMuaf(day, key, autoMuaf); // kullanıcı dokununca vakit kendi işareti olur
+    final after = Notifications.manualDays(LocalStore.day, Notifications.autoMuafSlots())(day);
     CumaReminder.onMarked(day, key, status); // erkeklere peş peşe 3. Cuma uyarısı
     AllPrayed.onMarked(uid: myId, day: day, today: todayStr(), status: status); // 5 vakit tamam: teşvik
-    if (day == todayStr() && status == PrayerStatus.prayed) unawaited(Notifications.cancelFollowUp(DateTime.now(), key)); // "kıldın mı?" gitmesin
-    await LocalStore.enqueue({'t': 'prayer', 'date': day, 'key': key, 'status': status.code});
+    // Vakit işaretlendi (Kıldı / Kılmadı / Muaf): "kıldın mı?" gitmesin
+    if (day == todayStr() && status != PrayerStatus.none) unawaited(Notifications.cancelFollowUp(DateTime.now(), key));
+    // Elle işaret Muaf haftasını başlatabilir, durdurabilir ya da geri alabilir (otomatik yazım değiştirmez)
+    final muaf = autoMuaf ? null : await Notifications.onManualMark(DateTime.parse(day), before, after);
+    // Hafta başladı/bittiyse hemen, bugünün diğer işaretlerinde kısa gecikmeyle hatırlatmalar yeniden kurulur
+    if (muaf?.changed ?? false) {
+      unawaited(Notifications.reschedule());
+    } else if (day == todayStr()) {
+      Notifications.rescheduleSoon();
+    }
+    final undoFrom = muaf?.undoFrom;
+    if (undoFrom != null) await _undoAutoMuaf(undoFrom);
     final id = '$day|$key';
     if (day == todayStr()) _pendingAnnounce.add(id);
     // Aile bildirimi 15 sn, buluta yazma 20 sn sonra (son duruma göre, tek sefer)
@@ -353,6 +422,19 @@ class Repo {
   /// Gönderim sürerken gelen istek kaybolmasın: mevcut tur bitince bir tur daha çalışır
   /// (aksi halde 20 sn'lik zamanlayıcı tam o sırada dolarsa kayıt bir sonraki açılışa kadar beklerdi).
   static bool _again = false;
+
+  /// Yönetim ekranı için hesabın açtığı uygulama sürümü sunucuya yazılır (geçiş 56; zamanı sunucu koyar).
+  /// Açılışı bekletmez; hata olursa sessizce geçer (hata raporu üretmez).
+  static Future<void> reportAppVersion() async {
+    if (isGuest) return;
+    try {
+      final i = await PackageInfo.fromPlatform();
+      await supa.rpc('report_app_version', params: {
+        'p_version': i.version,
+        'p_build': (int.tryParse(i.buildNumber) ?? 0) % 1000,
+      }).timeout(const Duration(seconds: 10));
+    } catch (_) {}
+  }
 
   static Future<void> syncNow() async {
     if (_stopSync) return;
@@ -507,7 +589,32 @@ class Repo {
     return sent;
   }
 
-  /// Kendi namaz kayıtlarım (tarih aralığı, Karne için).
+  /// Kişinin tüm namaz kayıtları (Karne'nin birikimli rozetleri için). Sunucu her istekte en çok belli
+  /// sayıda satır döndürür; boş sayfa gelene dek tarih sırasıyla sayfa sayfa okunur. Misafirde son 400 gün.
+  static Future<Map<String, Map<String, PrayerStatus>>> myAll() async {
+    if (isGuest) {
+      final now = DateTime.now();
+      return myRange(now.subtract(const Duration(days: 399)), now);
+    }
+    final out = <String, Map<String, PrayerStatus>>{};
+    for (var from = 0;;) {
+      final rows = await supa
+          .from('daily_prayers')
+          .select('prayer_date, fajr, dhuhr, asr, maghrib, isha')
+          .eq('user_id', myId)
+          .order('prayer_date')
+          .range(from, from + 999)
+          .timeout(const Duration(seconds: 12));
+      if (rows.isEmpty) break;
+      for (final r in rows) {
+        out[r['prayer_date'] as String] = {for (final k in prayerKeys) k: PrayerStatusX.parse(r[k] as String?)};
+      }
+      from += rows.length;
+    }
+    return out;
+  }
+
+  /// Kendi namaz kayıtlarım (tarih aralığı).
   static Future<Map<String, Map<String, PrayerStatus>>> myRange(DateTime from, DateTime to) async {
     String f(DateTime d) => DateFormat('yyyy-MM-dd').format(d);
     if (isGuest) {
@@ -540,7 +647,8 @@ class Repo {
       final rows = await supa
           .from('kaza_prayers')
           .select('prayer_type, owed_count, completed_count')
-          .eq('user_id', myId);
+          .eq('user_id', myId)
+          .timeout(const Duration(seconds: 10)); // internet yoksa beklemeden telefondaki sayılar
       final out = {
         for (final r in rows)
           r['prayer_type'] as String: (
@@ -689,6 +797,7 @@ class Repo {
   /// Bellekteki hesaba bağlı önbellek ve zamanlayıcıları sıfırlar (hesap değişince / çıkışta).
   static void resetUserCache() {
     AllPrayed.cancel();
+    unawaited(Notifications.scheduleKidAgeCheck(false)); // reis hatırlatması başka hesaba kalmasın
     Pro.reset();
     _myName = null;
     _poolIds = null;

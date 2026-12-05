@@ -4,12 +4,16 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' show DateFormat;
 
 import '../content/daily_content.dart';
+import '../cuma_reminder.dart';
 import '../data.dart';
 import '../lang.dart';
 import '../local_store.dart';
 import '../location.dart';
+import '../log.dart';
 import '../models.dart';
+import '../notifications.dart';
 import '../prayer_times.dart';
+import '../settings.dart';
 import '../theme.dart';
 import '../widgets/dini_gun_card.dart';
 import '../widgets/kerahat_card.dart';
@@ -42,6 +46,7 @@ class _TodayScreenState extends State<TodayScreen> {
   void initState() {
     super.initState();
     LocationHelper.version.addListener(_onLocation);
+    CumaReminder.genderChanged.addListener(_onLocation); // Muaf seçeneği ve Cuma etiketi güncellensin
     LocalStore.queueChanged.addListener(_onQueue);
     Repo.rejectNotice.addListener(_onRejected);
     _load();
@@ -53,6 +58,7 @@ class _TodayScreenState extends State<TodayScreen> {
         _load();
       } else {
         setState(() {});
+        unawaited(_autoMuaf()); // yeni giren vakit Muaf haftasındaysa
       }
     });
   }
@@ -60,6 +66,7 @@ class _TodayScreenState extends State<TodayScreen> {
   @override
   void dispose() {
     LocationHelper.version.removeListener(_onLocation);
+    CumaReminder.genderChanged.removeListener(_onLocation);
     LocalStore.queueChanged.removeListener(_onQueue);
     Repo.rejectNotice.removeListener(_onRejected);
     _ticker?.cancel();
@@ -78,6 +85,21 @@ class _TodayScreenState extends State<TodayScreen> {
       PrayerTimesService.forDate(now),
       PrayerTimesService.forDate(now.add(const Duration(days: 1))),
     ]);
+    if (_loading) {
+      // İlk açılış: sunucuyu beklemeden telefondaki son bilinen kayıtla göster (çevrimdışıdaki gibi).
+      // Yükleme sürerken yapılan işaret kaybolmaz: dayPrayers bekleyen kuyruğu sunucu cevabının üstüne koyar.
+      _today = LocalStore.day(todayStr());
+      _yesterday = LocalStore.day(_yesterdayStr());
+      _name = isGuest ? t('Misafir', 'Guest') : AppSettings.prefs.getString('myName') ?? '';
+      _canExcuse = isGuest || AppSettings.prefs.getString('cuma.myGender') == 'f';
+      final times = await timesF;
+      if (!mounted) return;
+      setState(() {
+        _times = times[0];
+        _tomorrow = times[1];
+        _loading = false;
+      });
+    }
     try {
       final results = await Future.wait<dynamic>([
         Repo.dayPrayers([myId], todayStr()),
@@ -89,6 +111,7 @@ class _TodayScreenState extends State<TodayScreen> {
       _today = (results[0] as Map<String, Map<String, PrayerStatus>>)[myId] ?? {};
       _yesterday = (results[1] as Map<String, Map<String, PrayerStatus>>)[myId] ?? {};
       _name = results[2] as String;
+      _serverLoaded = true;
     } catch (_) {
       // Çevrimdışı: vakitler yine gösterilir
     }
@@ -99,9 +122,55 @@ class _TodayScreenState extends State<TodayScreen> {
       _tomorrow = times[1];
       _loading = false;
     });
+    unawaited(_autoMuaf());
   }
 
   bool _canExcuse = true;
+
+  /// Muaf haftası (kullanıcının aynı gün 2 Muaf'ı + 7 gün, bu telefonda): vakti girmiş boş vakitler (bugün ve
+  /// sunucunun kabul ettiği önceki 2 gün) Muaf yazılır ki Karne puanı ve çocuk hedefi bozulmasın. Vakti girmemiş
+  /// vakte yazılmaz; yazılan vakit dokunarak değiştirilebilir ve bu oturumda yeniden yazılmaz. Hafta içinde elle
+  /// Kıldı / Kılmadı işaretlenince durur. Başka telefondaki işaret ezilmesin diye yalnız sunucudan yüklemeden sonra.
+  final _autoMuafDone = <String>{};
+  final _autoMuafFetched = <String>{}; // 2 gün öncesi oturumda bir kez sunucudan okunur
+  bool _muafAheadNow = false; // build başına bir kez hesaplanır
+  bool _autoMuafRunning = false;
+  bool _serverLoaded = false;
+  Future<void> _autoMuaf() async {
+    final now = DateTime.now();
+    if (isGuest || !_canExcuse || !_serverLoaded || _autoMuafRunning || !Notifications.muafAhead()) return;
+    final times = _times;
+    final start = Notifications.muafStart(now);
+    if (times == null || !_isSameDay(times.date, now) || start == null) return;
+    _autoMuafRunning = true;
+    try {
+      for (final back in [2, 1, 0]) {
+        final day = DateTime(now.year, now.month, now.day - back);
+        if (!Notifications.inMuafWeek(day, start)) continue;
+        final date = Notifications.dateKey(day);
+        // 2 gün önce bu ekranda yüklenmiyor: önce sunucudaki son hâli alınır
+        if (back == 2 && _autoMuafFetched.add(date)) await Repo.dayPrayers([myId], date);
+        final cur = LocalStore.day(date);
+        final keys = Notifications.autoMuafKeys(cur,
+            startDay: _isSameDay(day, start), arrived: (k) => back > 0 || !times.at(times.timeFor(k)).isAfter(now));
+        for (final k in keys) {
+          // Her yazımdan hemen önce: hâlâ boş mu, hafta hâlâ sürüyor mu (aradaki dokunuş ezilmesin)
+          if (!Notifications.muafAhead() || (LocalStore.day(date)[k] ?? PrayerStatus.none) != PrayerStatus.none) continue;
+          if (!_autoMuafDone.add('$date|$k')) continue;
+          await Repo.setPrayer(key: k, status: PrayerStatus.excused, date: date, autoMuaf: true);
+          if (!mounted) return;
+          setState(() {
+            if (back == 0) _today = {..._today, k: PrayerStatus.excused};
+            if (back == 1) _yesterday = {..._yesterday, k: PrayerStatus.excused};
+          });
+        }
+      }
+    } catch (e) {
+      Log.warn('muaf haftası', e);
+    } finally {
+      _autoMuafRunning = false;
+    }
+  }
 
   // Erkeklerde: Kıldı → Kılmadı → Bekliyor (Muaf yok)
   PrayerStatus _next(PrayerStatus s) => switch (s) {
@@ -146,6 +215,11 @@ class _TodayScreenState extends State<TodayScreen> {
         status: next,
         date: _showYesterday ? _yesterdayStr() : null,
       );
+      // Muaf haftası geri alındıysa otomatik Muaf'lar Bekliyor'a döndü: ekran telefondaki kayda eşitlenir
+      if (mounted) setState(() {
+        _today = LocalStore.day(todayStr());
+        _yesterday = LocalStore.day(_yesterdayStr());
+      });
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -161,9 +235,9 @@ class _TodayScreenState extends State<TodayScreen> {
     }
   }
 
-  /// Cuma günü öğle kartı "Cuma Namazı 🕌" olarak görünür.
+  /// Cuma günü öğle kartı "Cuma Namazı 🕌" olarak görünür (kadında normal Öğle).
   String _prayerName(String key) =>
-      key == 'dhuhr' && !_showYesterday && DateTime.now().weekday == DateTime.friday
+      key == 'dhuhr' && !_showYesterday && DateTime.now().weekday == DateTime.friday && !AppSettings.isFemale
           ? t('Cuma Namazı 🕌', 'Friday Prayer 🕌')
           : prayerLabels[key]!;
 
@@ -179,6 +253,7 @@ class _TodayScreenState extends State<TodayScreen> {
   @override
   Widget build(BuildContext context) {
     if (_loading) return const Center(child: CircularProgressIndicator(color: AppColors.onBackground));
+    _muafAheadNow = !isGuest && _canExcuse && Notifications.muafAhead();
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
@@ -448,8 +523,12 @@ class _TodayScreenState extends State<TodayScreen> {
     final status = _current[key] ?? PrayerStatus.none;
     final arrived = _arrived(key);
     final time = _times?.timeFor(key) ?? '';
+    // Muaf haftasında vakti girmemiş boş vakit "— Muaf" görünür (vakti girince Muaf yazılır)
+    final muafAhead = !_showYesterday && !isGuest && _canExcuse && status == PrayerStatus.none && _muafAheadNow;
     final (statusText, statusColor) = !arrived
-        ? (t('Vakti henüz girmedi', 'Not time yet'), Colors.white.withValues(alpha: 0.65))
+        ? (muafAhead
+            ? (t('— Muaf', '— Excused'), const Color(0xFFE5E7EB))
+            : (t('Vakti henüz girmedi', 'Not time yet'), Colors.white.withValues(alpha: 0.65)))
         : switch (status) {
             PrayerStatus.prayed => (t('✓ Kılındı', '✓ Prayed'), Colors.white),
             PrayerStatus.missed => (t('✕ Kılınmadı', '✕ Missed'), AppColors.missedCoral),

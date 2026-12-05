@@ -1,0 +1,121 @@
+import 'package:aile_ile_namaz/dini_gunler.dart';
+import 'package:aile_ile_namaz/karne_badges.dart';
+import 'package:aile_ile_namaz/models.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+/// Haftalık rozetler pazartesi–pazar sayılır; Namaz Yolculuğu rozetleri birikimle gelir (seri ve sıfırlama yok);
+/// mübarek gün rozetleri yalnız o hafta/dönem görünür.
+void main() {
+  String k(DateTime d) =>
+      '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+  Map<String, PrayerStatus> all(PrayerStatus s) => {for (final p in prayerKeys) p: s};
+  DiniGun gun(String key) => diniGunler.firstWhere((g) => g.key == key);
+  KarneBadge b(List<KarneBadge> l, String id) => l.firstWhere((x) => x.id == id);
+
+  // 7 Aralık 2026 pazartesi, 13 Aralık 2026 pazar.
+  final mon = DateTime(2026, 12, 7);
+  final sun = DateTime(2026, 12, 13);
+  final fullPrevWeek = {for (var i = 1; i <= 7; i++) k(mon.subtract(Duration(days: i))): all(PrayerStatus.prayed)};
+
+  setUp(() => DiniGunler.setEventsForTest([]));
+
+  test('Pazartesi haftalık rozetler sıfırdan başlar (geçen hafta tam olsa da)', () {
+    final l = KarneBadges(fullPrevWeek, now: mon).all();
+    for (final id in ['week_fajr', 'week_full']) {
+      expect(b(l, id).earned, isFalse, reason: id);
+    }
+    for (final id in ['week_fajr', 'week_full']) {
+      expect(b(l, id).lastWeek, isTrue, reason: 'geçen hafta $id');
+    }
+    // Yolculuk sıfırlanmaz: geçen haftanın 7 tam günü sayılır
+    expect(b(l, 'journey').value, 35);
+    expect(b(l, 'journey').lastWeek, isNull);
+    expect(l.any((x) => x.id == 'week_star'), isFalse); // Namaz Serisi ile aynı veri, kaldırıldı
+  });
+
+  test('Pazar, 7 gün tam: iki haftalık seri kazanılır', () {
+    final data = {for (var i = 0; i < 7; i++) k(mon.add(Duration(days: i))): all(PrayerStatus.prayed)};
+    final l = KarneBadges(data, now: sun).all();
+    for (final id in ['week_fajr', 'week_full']) {
+      expect(b(l, id).earned, isTrue, reason: id);
+    }
+  });
+
+  test('Yolculuk birikimlidir: aralıklı günler de sayılır, seri gerekmez', () {
+    // 10 tam gün, aralarında birer boş gün (hiç üst üste değil)
+    final data = {for (var i = 0; i < 10; i++) k(sun.subtract(Duration(days: 2 * i))): all(PrayerStatus.prayed)};
+    final l = KarneBadges(data, now: sun).all();
+    expect(b(l, 'journey').value, 50);
+    expect(b(l, 'journey').level, 1);
+    expect(b(l, 'journey').nextTarget, 100);
+    // Her veri tek yerde: vakit ve tam gün sayımları ayrı rozetlerde tekrar işlenmez, kaza yalnız kartta
+    for (final id in ['streak', 'fajr40', 'isha', 'fivefive', 'fajr_week', 'full_days', 'fajr_friend', 'isha_friend', 'kaza', 'kaza_done']) {
+      expect(l.any((x) => x.id == id), isFalse, reason: id);
+    }
+  });
+
+  test('Muaf vakit yolculuğu azaltmaz, tam günü bozmaz', () {
+    final day = all(PrayerStatus.prayed)..['asr'] = PrayerStatus.excused;
+    final l = KarneBadges({k(sun): day}, now: sun).all();
+    expect(b(l, 'journey').value, 4);
+    expect(b(l, 'week_full').value, 1);
+  });
+
+  test('Cuma toplamı üst üste olmasa da sayılır', () {
+    // 11, 4 Aralık ve 20 Kasım 2026 Cuma; 27 Kasım boş
+    final data = {for (final d in [DateTime(2026, 12, 11), DateTime(2026, 12, 4), DateTime(2026, 11, 20)]) k(d): {'dhuhr': PrayerStatus.prayed}};
+    expect(b(KarneBadges(data, now: sun).all(), 'friday').value, 3);
+  });
+
+  test('Yeniden Başlangıç: 3 gün aradan sonraki ilk tam gün, her dönüş ayrı', () {
+    final d = <String, Map<String, PrayerStatus>>{
+      k(DateTime(2026, 12, 1)): all(PrayerStatus.prayed),
+      // 2–4 Aralık boş (ara), 5 Aralık yarım gün, 6 Aralık tam gün = dönüş
+      k(DateTime(2026, 12, 5)): {'fajr': PrayerStatus.prayed},
+      k(DateTime(2026, 12, 6)): all(PrayerStatus.prayed),
+    };
+    final c = b(KarneBadges(d, now: sun).all(), 'comeback');
+    expect(c.earned, isTrue);
+    expect(c.key, 'comeback@2026-12-06');
+    // Yeni kullanıcının ilk tam günü dönüş sayılmaz
+    expect(b(KarneBadges({k(sun): all(PrayerStatus.prayed)}, now: sun).all(), 'comeback').earned, isFalse);
+  });
+
+  test('Yalnız Muaf günler ara sayılmaz', () {
+    final d = <String, Map<String, PrayerStatus>>{
+      k(DateTime(2026, 12, 1)): all(PrayerStatus.prayed),
+      for (var i = 2; i <= 6; i++) k(DateTime(2026, 12, i)): all(PrayerStatus.excused),
+      k(DateTime(2026, 12, 7)): all(PrayerStatus.prayed),
+    };
+    expect(b(KarneBadges(d, now: sun).all(), 'comeback').earned, isFalse);
+  });
+
+  test('Kandil yalnız kendi haftasında görünür', () {
+    DiniGunler.setEventsForTest([DiniGunEvent(gun('kadir'), DateTime(2026, 12, 10))]);
+    expect(KarneBadges({}, now: sun).all().any((x) => x.id == 'kandil'), isTrue);
+    expect(KarneBadges({}, now: mon).all().any((x) => x.id == 'kandil'), isTrue); // o hafta, gün gelmeden
+    expect(KarneBadges({}, now: DateTime(2026, 12, 14)).all().any((x) => x.id == 'kandil'), isFalse);
+  });
+
+  test('Ramazan rozeti bayramla kaybolur', () {
+    DiniGunler.setEventsForTest([
+      DiniGunEvent(gun('ramazan'), DateTime(2026, 11, 1)),
+      DiniGunEvent(gun('ramazan_bayrami'), DateTime(2026, 11, 30)),
+    ]);
+    bool has(DateTime now) => KarneBadges({}, now: now).all().any((x) => x.id.startsWith('ramazan_'));
+    expect(has(DateTime(2026, 11, 29)), isTrue);
+    expect(has(DateTime(2026, 11, 30)), isFalse);
+  });
+
+  test('Haftalık ve kandil rozeti her hafta/kandilde ayrı duyurulur, seviyeli rozet durak durak', () {
+    final nextMon = mon.add(const Duration(days: 7));
+    final k1 = b(KarneBadges({}, now: sun).all(), 'week_fajr').key;
+    final k2 = b(KarneBadges({}, now: nextMon).all(), 'week_fajr').key;
+    expect(k1, 'week_fajr@2026-12-07');
+    expect(k2, isNot(k1));
+    DiniGunler.setEventsForTest([DiniGunEvent(gun('kadir'), DateTime(2026, 12, 10))]);
+    final l = KarneBadges({}, now: sun).all();
+    expect(b(l, 'kandil').key, 'kandil@2026-12-10');
+    expect(b(l, 'journey').key, 'journey:0');
+  });
+}

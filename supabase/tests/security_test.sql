@@ -7,7 +7,7 @@
 -- Gereken: en az bir havuz üyesi (pool_members). Erkek üye yoksa o test atlanır.
 do $$
 declare
-  u uuid; p uuid; male uuid;
+  u uuid; p uuid; male uuid; fem uuid;
   fails text := ''; passed int := 0; skipped text := ''; uyari text := ''; rv int;
   n int;
 begin
@@ -287,6 +287,40 @@ begin
     reset role;
   end if;
 
+  -- 10a2) Muaf yalnız kişinin kendisine görünür (60): aile family_day_prayers ile başkasının Muaf'ını boş görür.
+  -- Geçiş 60 uygulanmamış sunucuda atlanır; Muaf'ı sunucunun kabul ettiği (erkek sayılmayan) ikinci üye gerekir.
+  if to_regprocedure('public.family_day_prayers(date)') is null then
+    skipped := skipped || 'muaf_gizli(60 yok); ';
+  else
+    select m2.user_id into fem from public.pool_members m2 where m2.pool_id = p and m2.user_id <> u
+       and not (m2.gender = 'm' or (m2.gender is null and m2.role_title in ('Aile Reisi','Baba','Oğlu','Babası','Dedesi','Damadı')))
+     limit 1;
+    if fem is null then
+      skipped := skipped || 'muaf_gizli(kadin uye yok); ';
+    else
+      update public.profiles set acik_riza_at = now(), acik_riza_version = private.riza_version() where id = fem;
+      insert into public.daily_prayers(user_id, prayer_date, fajr) values (fem, (now() at time zone 'Europe/Istanbul')::date, 'EXCUSED')
+        on conflict (user_id, prayer_date) do update set fajr = 'EXCUSED';
+      perform set_config('request.jwt.claims', json_build_object('sub', u, 'role', 'authenticated')::text, true);
+      set local role authenticated;
+      if (select f.fajr from public.family_day_prayers((now() at time zone 'Europe/Istanbul')::date) f where f.user_id = fem) is distinct from 'NONE' then
+        fails := fails || 'aile_muafi_goruyor; ';
+      else passed := passed + 1; end if;
+      reset role;
+      perform set_config('request.jwt.claims', json_build_object('sub', fem, 'role', 'authenticated')::text, true);
+      set local role authenticated;
+      if (select f.fajr from public.family_day_prayers((now() at time zone 'Europe/Istanbul')::date) f where f.user_id = fem) is distinct from 'EXCUSED' then
+        fails := fails || 'kisi_kendi_muafini_goremiyor; ';
+      else passed := passed + 1; end if;
+      reset role;
+    end if;
+    perform set_config('request.jwt.claims', '', true);
+    set local role anon;
+    begin perform public.family_day_prayers(current_date); fails := fails || 'anon_aile_kayitlari_acik; ';
+    exception when insufficient_privilege then passed := passed + 1; end;
+    reset role;
+  end if;
+
   -- 10b) Bildirim teslim kaydı (41) ve rıza durumu (41, 42)
   perform set_config('request.jwt.claims', '', true); -- kimliksiz: yalnızca izin hatası kabul edilir
   set local role anon;
@@ -413,6 +447,98 @@ begin
   end;
   reset role;
   delete from private.admins where user_id = u;
+
+  -- 8c) Uygulama sürümü (56): misafir yazamaz, bozuk değer reddedilir, kişi yalnız kendi satırını yazar,
+  --     sütunlar istemciden okunamaz (aile üyesi son açılışı göremez). 56 uygulanmadıysa atlanır.
+  if to_regprocedure('public.report_app_version(text,integer)') is null then
+    skipped := skipped || 'surum_bilgisi(56 yok); ';
+  else
+    set local role anon;
+    begin perform public.report_app_version('1.28', 28); fails := fails || 'anon_surum_yazabiliyor; ';
+    exception when insufficient_privilege then passed := passed + 1; end;
+    reset role;
+    perform set_config('request.jwt.claims', json_build_object('sub', u, 'role', 'authenticated')::text, true);
+    set local role authenticated;
+    begin perform public.report_app_version('1.28; drop', 28); fails := fails || 'bozuk_surum_kabul; ';
+    exception when others then if sqlerrm = 'gecersiz_surum' then passed := passed + 1;
+      else fails := fails || 'bozuk_surum_hata(' || sqlerrm || '); '; end if; end;
+    begin perform public.report_app_version('1.28', 28); passed := passed + 1;
+    exception when others then fails := fails || 'surum_yazilamadi(' || sqlerrm || '); '; end;
+    begin perform app_version from public.profiles where id = u; fails := fails || 'surum_sutunu_okunuyor; ';
+    exception when insufficient_privilege then passed := passed + 1; end;
+    begin update public.profiles set app_seen_at = now() where id = u; fails := fails || 'son_acilis_yazilabiliyor; ';
+    exception when insufficient_privilege then passed := passed + 1; end;
+    reset role;
+    if (select app_version from public.profiles where id = u) = '1.28 (28)'
+       and (select count(*) from public.profiles where app_seen_at = now()) = 1 then passed := passed + 1;
+    else fails := fails || 'surum_yalniz_kendi_satiri_degil; '; end if;
+  end if;
+
+  -- 8b) Çocuk haftalık karnesi (58): misafir çağıramaz; yalnız ebeveyn (reis/eşi) görür; hediye işareti
+  -- ortak. Geçiş 58 uygulanmamış sunucuda atlanır.
+  declare
+    ow uuid; c uuid; st int; gv boolean;
+    wk date := (now() at time zone 'Europe/Istanbul')::date
+               - (extract(isodow from (now() at time zone 'Europe/Istanbul')::date)::int - 1) - 7;
+  begin
+    set local role anon;
+    begin perform public.child_week_stars(p, wk); fails := fails || 'anon_cocuk_karnesi_acik; ';
+    exception when insufficient_privilege then passed := passed + 1; end;
+    reset role;
+    select owner_id into ow from public.pools where id = p;
+    select m.user_id into c from public.pool_members m
+     where m.pool_id = p and m.user_id <> ow and m.role_title <> 'Eşi' limit 1;
+    if c is null then
+      skipped := skipped || 'cocuk_karnesi(uye yok); ';
+    else
+      update public.pool_members set icon = '👦🌱' where pool_id = p and user_id = c;
+      update public.profiles set acik_riza_at = now(), acik_riza_version = private.riza_version() where id = c;
+      insert into public.daily_prayers(user_id, prayer_date, fajr, dhuhr, asr, maghrib, isha)
+        values (c, wk, 'PRAYED', 'PRAYED', 'PRAYED', 'PRAYED', 'PRAYED')
+        on conflict (user_id, prayer_date) do update
+          set fajr = 'PRAYED', dhuhr = 'PRAYED', asr = 'PRAYED', maghrib = 'PRAYED', isha = 'PRAYED';
+      -- Reis: çocuğu görür (tam gün 6 yıldız), işaretler, işaret görünür
+      perform set_config('request.jwt.claims', json_build_object('sub', ow, 'role', 'authenticated')::text, true);
+      set local role authenticated;
+      select s.stars, s.given into st, gv from public.child_week_stars(p, wk) s where s.child_id = c;
+      if st >= 6 and gv = false then passed := passed + 1; else fails := fails || 'cocuk_karnesi_reis_goremiyor; '; end if;
+      perform public.mark_child_reward_given(p, c, wk);
+      select s.given into gv from public.child_week_stars(p, wk) s where s.child_id = c;
+      if gv then passed := passed + 1; else fails := fails || 'cocuk_hediye_isareti_kalmadi; '; end if;
+      reset role;
+      -- Gizlilik sınırı: 🌱 simgesi olmayan üye ve açık rızası olmayan çocuk listelenmez
+      update public.pool_members set icon = '👦' where pool_id = p and user_id = c;
+      perform set_config('request.jwt.claims', json_build_object('sub', ow, 'role', 'authenticated')::text, true);
+      set local role authenticated;
+      if exists (select 1 from public.child_week_stars(p, wk) s where s.child_id = c)
+      then fails := fails || 'cocuk_karnesi_simgesiz_uye_listelendi; '; else passed := passed + 1; end if;
+      reset role;
+      update public.pool_members set icon = '👦🌱' where pool_id = p and user_id = c;
+      update public.profiles set acik_riza_at = null where id = c;
+      perform set_config('request.jwt.claims', json_build_object('sub', ow, 'role', 'authenticated')::text, true);
+      set local role authenticated;
+      if exists (select 1 from public.child_week_stars(p, wk) s where s.child_id = c)
+      then fails := fails || 'cocuk_karnesi_rizasiz_cocuk_listelendi; '; else passed := passed + 1; end if;
+      -- Geçersiz hafta (pazartesi değil) reddedilir
+      begin perform public.child_week_stars(p, wk + 1); fails := fails || 'cocuk_karnesi_gecersiz_hafta; ';
+      exception when invalid_parameter_value then passed := passed + 1; end;
+      -- 2 haftadan eski hafta reddedilir (aile görünürlüğü dar)
+      begin perform public.child_week_stars(p, wk - 21); fails := fails || 'cocuk_karnesi_eski_hafta_acik; ';
+      exception when invalid_parameter_value then passed := passed + 1; end;
+      reset role;
+      -- Çocuk (ebeveyn değil): göremez, işaretleyemez
+      perform set_config('request.jwt.claims', json_build_object('sub', c, 'role', 'authenticated')::text, true);
+      set local role authenticated;
+      begin perform public.child_week_stars(p, wk); fails := fails || 'cocuk_karnesi_ebeveyn_disina_acik; ';
+      exception when insufficient_privilege then passed := passed + 1; end;
+      begin perform public.mark_child_reward_given(p, c, wk); fails := fails || 'cocuk_hediye_ebeveyn_disina_acik; ';
+      exception when insufficient_privilege then passed := passed + 1; end;
+      reset role;
+    end if;
+  exception when undefined_function then
+    reset role;
+    skipped := skipped || 'cocuk_karnesi(gecis 58 yok); ';
+  end;
 
   -- 9) Kaza kaydı olan hesap silinebilir (özet tetikleyicisi silmeyi bozmaz); en sonda, geri alınır
   insert into public.kaza_prayers(user_id, prayer_type, owed_count, completed_count) values (u, 'ASR', 2, 1)

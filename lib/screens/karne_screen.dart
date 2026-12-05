@@ -1,3 +1,6 @@
+import 'dart:async' show unawaited;
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:package_info_plus/package_info_plus.dart';
@@ -7,14 +10,18 @@ import '../lang.dart';
 import '../dini_gunler.dart';
 import '../pro.dart';
 import '../karne_badges.dart';
+import '../karne_stars.dart';
+import '../member_icon.dart';
+import '../prayer_times.dart';
 import '../notifications.dart';
 import '../settings.dart';
 import '../models.dart';
 import '../theme.dart';
 import '../widgets/prayer_icon.dart';
 
-/// İbadet Karnesi: sadece kişinin KENDİ gelişimi (aile verisi yok), okul karnesi mantığıyla.
-/// Dönem seçimi → genel not → vakit vakit karne (en çok aksatılan vakit) → seri → aylık takvim
+/// İbadet Karnesi: kişinin KENDİ gelişimi, okul karnesi mantığıyla. Tek aile bilgisi: ebeveynde (reis / eşi)
+/// 15 yaş altı çocukların haftalık yıldız kartı (yalnız toplam; bildirim yok).
+/// Dönem seçimi → genel not → vakit vakit karne (en çok aksatılan vakit) → aylık takvim
 /// → kaza ilerlemesi → kişisel rozetler.
 class KarneScreen extends StatefulWidget {
   const KarneScreen({super.key});
@@ -25,13 +32,21 @@ class KarneScreen extends StatefulWidget {
 
 enum _Period { week, month, quarter }
 
-class _KarneScreenState extends State<KarneScreen> {
+class _KarneScreenState extends State<KarneScreen> with WidgetsBindingObserver {
   Map<String, Map<String, PrayerStatus>> _data = {};
   Map<String, (int, int)> _kaza = {};
   String _name = '';
   String _version = '';
   bool _loading = true;
+  // Sunucuya ulaşılamadı: telefondaki son veri gösterilir; [_cachedAt] o verinin alındığı an
+  bool _offline = false;
+  DateTime? _cachedAt;
   _Period _period = _Period.week;
+
+  /// Ebeveyn kartı: {week, pool, kids: [{id, label, icon, stars, full, goal, given}]}. Telefonda saklanır
+  /// (çevrimdışı açılışta görünür); hafta değişince eski kart gösterilmez.
+  Map<String, dynamic>? _kids;
+  bool _kidBusy = false;
 
   void _proRebuild() {
     if (mounted) setState(() {});
@@ -40,6 +55,7 @@ class _KarneScreenState extends State<KarneScreen> {
   @override
   void dispose() {
     Pro.changed.removeListener(_proRebuild);
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
@@ -47,28 +63,76 @@ class _KarneScreenState extends State<KarneScreen> {
   void initState() {
     super.initState();
     Pro.changed.addListener(_proRebuild);
+    WidgetsBinding.instance.addObserver(this);
     PackageInfo.fromPlatform().then((i) {
       if (mounted) setState(() => _version = i.version);
     });
     _load();
+    _loadKids();
+  }
+
+  // Son başarılı Karne verisi telefonda (çıkışta silinir: LocalStore 'karne.' anahtarları)
+  static const _cacheKey = 'karne.cache';
+
+  void _readCache() {
+    try {
+      final raw = AppSettings.prefs.getString(_cacheKey);
+      if (raw == null) return;
+      final j = jsonDecode(raw) as Map<String, dynamic>;
+      _data = {
+        for (final e in (j['d'] as Map<String, dynamic>).entries)
+          e.key: {for (final p in (e.value as Map<String, dynamic>).entries) p.key: PrayerStatusX.parse(p.value as String?)},
+      };
+      _kaza = {
+        for (final e in (j['k'] as Map<String, dynamic>).entries)
+          e.key: ((e.value as List)[0] as int, (e.value as List)[1] as int),
+      };
+      _name = j['n'] as String? ?? '';
+      final at = j['t'] as int?;
+      _cachedAt = at == null ? null : DateTime.fromMillisecondsSinceEpoch(at);
+    } catch (_) {
+      // bozuk kayıt: sunucudan gelince üzerine yazılır
+    }
+  }
+
+  void _writeCache() {
+    unawaited(AppSettings.prefs.setString(
+        _cacheKey,
+        jsonEncode({
+          'd': {
+            for (final e in _data.entries) e.key: {for (final p in e.value.entries) p.key: p.value.code},
+          },
+          'k': {for (final e in _kaza.entries) e.key: [e.value.$1, e.value.$2]},
+          'n': _name,
+          't': DateTime.now().millisecondsSinceEpoch,
+        })));
   }
 
   Future<void> _load() async {
-    final now = DateTime.now();
+    var loaded = false;
+    if (!isGuest) {
+      _readCache();
+      if (_data.isNotEmpty) _loading = false; // initState içinde: ilk çizimden önce, setState gerekmez
+    }
     try {
+      // İlk hata beklemeden düşer: internet yoksa bant hemen çıkar (diğer sorgular bitmeyi beklemez)
       final r = await Future.wait<dynamic>([
-        Repo.myRange(now.subtract(const Duration(days: 399)), now),
+        Repo.myAll(),
         Repo.myKaza(),
         Repo.myDisplayName(),
-      ]);
+      ], eagerError: true);
       if (!mounted) return;
       setState(() {
         _data = r[0] as Map<String, Map<String, PrayerStatus>>;
         _kaza = r[1] as Map<String, (int, int)>;
         _name = r[2] as String;
+        _offline = false;
       });
+      loaded = true;
+      if (!isGuest) _writeCache();
     } catch (_) {
-      // çevrimdışı: eldeki veriyle göster
+      // çevrimdışı: eldeki veriyle göster, bant son güncelleme zamanını söyler
+      if (mounted && !isGuest) setState(() => _offline = true);
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -76,26 +140,171 @@ class _KarneScreenState extends State<KarneScreen> {
     await DiniGunler.ensure();
     if (!mounted) return;
     setState(() {});
-    _announceNewBadges();
+    // Kayıtlar gelmediyse rozetler boş veriyle hesaplanır; bu durumda kazanılanlar kaydedilmez
+    if (loaded) _announceNewBadges();
+  }
+
+  static const _kidKey = 'childWeek';
+
+  /// Sekme açık tutulur (IndexedStack): uygulamaya dönünce ebeveyn kartı yeni haftaya geçebilsin.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) unawaited(_loadKids());
+  }
+
+  /// Ebeveyn kartının verisi: önce telefondaki kayıt, sonra sunucu (yalnız haftalık toplam).
+  /// Kart pazar yatsıdan 1 saat sonra biten haftayla yenilenir (bkz. [childCardWeek]).
+  Future<void> _loadKids() async {
+    if (isGuest || Pro.isDemo) return;
+    final now = DateTime.now();
+    var isha = const Duration(hours: 21); // vakit okunamazsa
+    try {
+      final y = (await PrayerTimesService.forDate(lastSunday(now))).yatsi.split(':');
+      isha = Duration(hours: int.parse(y[0]), minutes: int.parse(y[1]));
+    } catch (_) {}
+    final week = childCardWeek(now, isha);
+    final wk = _k(week);
+    try {
+      final c = jsonDecode(AppSettings.prefs.getString(_kidKey) ?? '{}') as Map<String, dynamic>;
+      if (mounted) setState(() => _kids = c['week'] == wk ? c : null);
+    } catch (_) {}
+    try {
+      final pools = await Repo.myPools().timeout(const Duration(seconds: 8));
+      final pool = pools.firstOrNull;
+      final members = pool == null ? <Member>[] : await Repo.members(pool.id).timeout(const Duration(seconds: 8));
+      final me = members.where((m) => m.userId == myId).firstOrNull;
+      final isReis = pool != null && pool.ownerId == myId;
+      final kids = members.where((m) => m.userId != myId && isChildMember(m.icon)).toList();
+      if (isReis) unawaited(Notifications.scheduleKidAgeCheck(kids.isNotEmpty));
+      Map<String, dynamic>? data;
+      if (pool != null && me != null && (isReis || me.roleTitle == 'Eşi') && kids.isNotEmpty) {
+        final rows = await Repo.childWeek(pool.id, week);
+        final reis = members.where((m) => m.userId == pool.ownerId).firstOrNull;
+        data = {
+          'week': wk,
+          'pool': pool.id,
+          'kids': [
+            for (final k in kids)
+              if (rows[k.userId] case final r?)
+                {
+                  'id': k.userId,
+                  'label': [kinLabel(viewer: me, target: k, reis: reis), k.firstName].where((x) => x.isNotEmpty).join(' '),
+                  'icon': k.icon,
+                  'stars': r.$1,
+                  'full': r.$2,
+                  'goal': childGoal(r.$3),
+                  'given': r.$4,
+                },
+          ],
+        };
+      }
+      if (data == null) {
+        await AppSettings.prefs.remove(_kidKey);
+      } else {
+        await AppSettings.prefs.setString(_kidKey, jsonEncode(data));
+      }
+      if (mounted) setState(() => _kids = data);
+    } catch (_) {
+      // çevrimdışı / sunucu hatası: telefondaki son kart kalır
+    }
+  }
+
+  /// "Hediye verildi": ortak işaret (reis ve eşi); kart bir sonraki pazara kadar kalkar.
+  Future<void> _markGiven(String childId) async {
+    final c = _kids;
+    if (c == null || _kidBusy) return;
+    setState(() => _kidBusy = true);
+    try {
+      await Repo.markChildRewardGiven(c['pool'] as String, childId, DateTime.parse(c['week'] as String));
+      for (final k in (c['kids'] as List).cast<Map<String, dynamic>>()) {
+        if (k['id'] == childId) k['given'] = true;
+      }
+      await AppSettings.prefs.setString(_kidKey, jsonEncode(c));
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(t('Kaydedilemedi. İnternet bağlantını kontrol edip tekrar dene.', 'Could not save. Check your connection and try again.'))));
+      }
+    } finally {
+      if (mounted) setState(() => _kidBusy = false);
+    }
+  }
+
+  /// Ebeveyn kartı: her çocuk için haftanın yıldızı; hedef tuttuysa 🏆 ve "Hediye verildi".
+  Widget _kidsCard() {
+    final c = _kids;
+    final kids = c == null ? const <Map<String, dynamic>>[] : (c['kids'] as List).cast<Map<String, dynamic>>().where((k) => k['given'] != true).toList();
+    if (kids.isEmpty || Pro.isDemo) return const SizedBox.shrink();
+    final week = DateTime.parse(c!['week'] as String);
+    final f = DateFormat('d MMM', Lang.code);
+    final range = '${f.format(week)} – ${f.format(week.add(const Duration(days: 6)))}';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(t('🌱 Çocuklarının haftası', "🌱 Your children's week"), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+        Text(t('$range · yalnız ebeveyn görür · hedef $childWeeklyGoal ⭐ (muaf vakitler düşülür)', '$range · only parents see this · goal $childWeeklyGoal ⭐ (excused prayers deducted)'),
+            style: const TextStyle(fontSize: 11, color: AppColors.onCardMuted)),
+        for (final k in kids)
+          Builder(builder: (_) {
+            final stars = k['stars'] as int, full = k['full'] as int, goal = (k['goal'] as int?) ?? childWeeklyGoal;
+            final excusedWeek = goal == 0; // haftanın tamamı muaf: hedef yok, kupa ve düğme yok
+            final ok = !excusedWeek && stars >= goal;
+            return Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Row(children: [
+                MemberIcon(k['icon'] as String, size: 24),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('${ok ? '🏆 ' : ''}${k['label']}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
+                    Text(
+                        excusedWeek
+                            ? t('Bu hafta muaf', 'Excused this week')
+                            : ok
+                            ? t('Hedefe ulaştı · $full gün 5 vakit tam', 'Reached the goal · $full full days')
+                            : t('Hedefe ${goal - stars} yıldız kaldı · $full gün 5 vakit tam',
+                                '${goal - stars} stars to the goal · $full full days'),
+                        style: const TextStyle(fontSize: 11, color: AppColors.onCardMuted)),
+                    const SizedBox(height: 4),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(3),
+                      child: LinearProgressIndicator(
+                          value: goal == 0 ? 1.0 : (stars / goal).clamp(0.0, 1.0).toDouble(),
+                          minHeight: 5,
+                          color: ok ? AppColors.gold : AppColors.prayedMint,
+                          backgroundColor: AppColors.segmentInactive),
+                    ),
+                  ]),
+                ),
+                const SizedBox(width: 8),
+                if (ok)
+                  TextButton(
+                    onPressed: _kidBusy ? null : () => _markGiven(k['id'] as String),
+                    child: Text(t('🎁 Hediye verildi', '🎁 Gift given'), style: const TextStyle(fontSize: 12)),
+                  )
+                else if (!excusedWeek)
+                  Text('$stars/$goal ⭐', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+              ]),
+            );
+          }),
+      ])),
+    );
   }
 
   List<KarneBadge> _badges() {
-    var owed = 0, done = 0;
-    for (final v in _kaza.values) {
-      owed += v.$1;
-      done += v.$2;
-    }
-    return KarneBadges(_data, owed, done).all();
+    return KarneBadges(_data, female: AppSettings.isFemale).all();
   }
 
   /// Yeni kazanılan rozet / seviye için tebrik bildirimi (ilk açılışta sadece kaydedilir).
   Future<void> _announceNewBadges() async {
     try {
-      const k = 'karne.earnedBadges';
+      const k = 'karne.badges2'; // haftalık + Namaz Yolculuğu anahtarları; ilk açılışta sessizce doldurulur
+      unawaited(AppSettings.prefs.remove('karne.earnedBadges')); // eski (seri rozetli) liste
       final earned = _badges().where((b) => b.earned).toList();
       final keys = earned.map((b) => b.key).toSet();
       final prev = AppSettings.prefs.getStringList(k);
-      await AppSettings.prefs.setStringList(k, keys.toList());
+      // Liste hiç küçülmez: bir kez duyurulan rozet tekrar "yeni" sayılmaz
+      await AppSettings.prefs.setStringList(k, {...?prev, ...keys}.toList());
       if (prev == null) return;
       final fresh = earned.where((b) => !prev.contains(b.key)).toList();
       for (var i = 0; i < fresh.length && i < 3; i++) {
@@ -137,31 +346,6 @@ class _KarneScreenState extends State<KarneScreen> {
       prayerKeys.every((k) => _st(d, k) == PrayerStatus.prayed || _st(d, k) == PrayerStatus.excused) &&
       prayerKeys.any((k) => _st(d, k) == PrayerStatus.prayed);
 
-  (int current, int best) _streaks() {
-    final t = DateTime.now();
-    final today = DateTime(t.year, t.month, t.day);
-    var cur = 0;
-    // Bugün henüz tamamlanmadıysa seri dünden sayılır
-    var start = _fullDay(today) ? 0 : 1;
-    for (var i = start; i < 90; i++) {
-      if (_fullDay(today.subtract(Duration(days: i)))) {
-        cur++;
-      } else {
-        break;
-      }
-    }
-    var best = 0, run = 0;
-    for (var i = 89; i >= 0; i--) {
-      if (_fullDay(today.subtract(Duration(days: i)))) {
-        run++;
-        if (run > best) best = run;
-      } else {
-        run = 0;
-      }
-    }
-    return (cur, best);
-  }
-
   @override
   Widget build(BuildContext context) {
     if (_loading) return const Center(child: CircularProgressIndicator(color: AppColors.onBackground));
@@ -188,7 +372,6 @@ class _KarneScreenState extends State<KarneScreen> {
         weakest = k;
       }
     }
-    final (curStreak, bestStreak) = _streaks();
     var owed = 0, done = 0;
     for (final v in _kaza.values) {
       owed += v.$1;
@@ -198,10 +381,11 @@ class _KarneScreenState extends State<KarneScreen> {
     final badges = _badges();
 
     return RefreshIndicator(
-      onRefresh: _load,
+      onRefresh: () => Future.wait([_load(), _loadKids()]),
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
         children: [
+          if (_offline) ...[_offlineBanner(), const SizedBox(height: 12)],
           // ---------- Başlık + dönem + genel not ----------
           Container(
             padding: const EdgeInsets.all(18),
@@ -229,7 +413,10 @@ class _KarneScreenState extends State<KarneScreen> {
               const SizedBox(height: 14),
               if (!hasData)
                 Text(
-                    isGuest
+                    _offline
+                        ? t('Kayıtların internet gelince yüklenir; yukarıdaki Yenile ile tekrar deneyebilirsin.',
+                            'Your records load once you are online; tap Refresh above to try again.')
+                        : isGuest
                         ? t('Henüz kayıt yok. Giriş yapıp vakitleri işaretlemeye başlayınca karnen burada oluşur.',
                             'No records yet. Sign in and start marking your prayers; your report will appear here.')
                         : t('Henüz kayıt yok. Bugün sekmesinde vakitleri işaretlemeye başla; karnen burada oluşur.',
@@ -270,6 +457,7 @@ class _KarneScreenState extends State<KarneScreen> {
             ]),
           ),
           const SizedBox(height: 14),
+          _kidsCard(),
 
           // ---------- Vakit vakit karne (kayıt yoksa gösterilmez) ----------
           if (hasData) _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -318,14 +506,6 @@ class _KarneScreenState extends State<KarneScreen> {
           ])),
           const SizedBox(height: 14),
 
-          // ---------- Seri ----------
-          Row(children: [
-            Expanded(child: _tile('🔥', t('$curStreak gün', '$curStreak days'), t('Şu anki seri', 'Current streak'))),
-            const SizedBox(width: 10),
-            Expanded(child: _tile('🏅', t('$bestStreak gün', '$bestStreak days'), t('En uzun seri (3 ay)', 'Longest streak (3 months)'))),
-          ]),
-          const SizedBox(height: 14),
-
           // ---------- Aylık takvim ----------
           _card(_calendar()),
           const SizedBox(height: 14),
@@ -352,8 +532,10 @@ class _KarneScreenState extends State<KarneScreen> {
 
           // ---------- Kişisel rozetler (demo'da gizli) ----------
           if (!demo) ...[
-          Text(t('🏅 Manevi Rozetler', '🏅 Spiritual Badges'),
+          Text(t('🏅 Bu Hafta', '🏅 This Week'),
               style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.onBackground)),
+          Text(t('Pazartesi–pazar; her pazartesi sıfırlanır.', 'Monday–Sunday; resets every Monday.'),
+              style: TextStyle(fontSize: 11, color: AppColors.onBackgroundMuted)),
           const SizedBox(height: 8),
           if (badges.any((b) => b.seasonal)) ...[
             Text(t('Mübarek günler', 'Blessed days'), style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.onBackgroundMuted)),
@@ -361,10 +543,20 @@ class _KarneScreenState extends State<KarneScreen> {
             for (final b in badges.where((b) => b.seasonal)) _badgeTile(b),
             const SizedBox(height: 6),
           ],
-          // Temel rozetler (her zaman): seviyesiz ve mübarek gün olmayanlar
-          for (final b in badges.where((b) => b.earned && !b.seasonal && b.tiers == null)) _badgeTile(b),
-          for (final b in badges.where((b) => !b.earned && !b.seasonal && b.tiers == null)) _badgeTile(b),
-          for (final b in badges.where((b) => b.tiers != null)) _badgeTile(b),
+          // Haftalık rozetler (pazartesi–pazar, her pazartesi sıfırlanır)
+          for (final b in badges.where((b) => b.lastWeek != null)) _badgeTile(b),
+          const SizedBox(height: 8),
+          Text(t('🧭 Namaz Yolculuğun', '🧭 Your Prayer Journey'),
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.onBackground)),
+          const SizedBox(height: 8),
+          Text(t('Her rozet bir durak: biriktikçe ilerlersin, sıfırlanmaz.', 'Each badge is a stop: you move on as prayers add up; it never resets.'),
+              style: TextStyle(fontSize: 11, color: AppColors.onBackgroundMuted)),
+          if (isGuest)
+            Text(t('Giriş yapınca yolculuğun kaydedilir.', 'Sign in to keep your journey.'),
+                style: TextStyle(fontSize: 11, color: AppColors.onBackgroundMuted)),
+          const SizedBox(height: 8),
+          // Sabit sıra (all() listesinden): yolculuk durakları
+          for (final b in badges.where((b) => !b.seasonal && b.lastWeek == null)) _badgeTile(b),
           ],
           const SizedBox(height: 10),
           Center(
@@ -379,7 +571,7 @@ class _KarneScreenState extends State<KarneScreen> {
 
   static const _tierColors = [Color(0xFFB0703C), Color(0xFF8A94A0), Color(0xFFC8961E), Color(0xFF3B9BB3)];
 
-  /// Rozet satırı: kazanılan altın zeminde (seviyeli ise Bronz/Gümüş/Altın/Elmas etiketi),
+  /// Rozet satırı: kazanılan altın zeminde (seviyeli ise "1. durak" gibi etiket),
   /// kazanılmayan soluk ve altında ilerleme çubuğu.
   Widget _badgeTile(KarneBadge b) {
     final next = b.nextTarget;
@@ -411,6 +603,9 @@ class _KarneScreenState extends State<KarneScreen> {
               ],
             ]),
             Text(b.desc, style: TextStyle(fontSize: 11, color: b.earned ? AppColors.textSecondary : AppColors.onCardMuted)),
+            if (b.lastWeek != null)
+              Text(b.lastWeek! ? t('Geçen hafta: Kazanıldı ✓', 'Last week: Earned ✓') : t('Geçen hafta: Kazanılmadı', 'Last week: Not earned'),
+                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: b.earned ? AppColors.textSecondary : AppColors.onCardMuted)),
             if (showBar) ...[
               const SizedBox(height: 6),
               ClipRRect(
@@ -506,28 +701,28 @@ class _KarneScreenState extends State<KarneScreen> {
         Text(label, style: const TextStyle(fontSize: 11, color: AppColors.onCardMuted)),
       ]);
 
-  Widget _tile(String emoji, String value, String label) => Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: AppColors.card,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: Colors.transparent),
+  /// İnternet yok bandı: son güncelleme zamanı (telefonda kayıt yoksa açıklama) + yenile.
+  Widget _offlineBanner() {
+    const c = Color(0xFF78350F);
+    final at = _cachedAt;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+      decoration: BoxDecoration(color: AppColors.goldContainer, borderRadius: BorderRadius.circular(14)),
+      child: Row(children: [
+        const Icon(Icons.wifi_off, color: c, size: 20),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+              at != null
+                  ? t('İnternet yok · son güncelleme ${DateFormat('dd.MM.yyyy HH:mm').format(at)}',
+                      'No internet · last updated ${DateFormat('dd.MM.yyyy HH:mm').format(at)}')
+                  : t('İnternet yok: karnen bağlantı gelince yüklenir.', 'No internet: your report loads when you are online.'),
+              style: const TextStyle(fontSize: 12, color: c)),
         ),
-        child: Row(children: [
-          Text(emoji, style: const TextStyle(fontSize: 26)),
-          const SizedBox(width: 10),
-          // Uzun etiket (ör. İngilizce) taşmasın: alt satıra geçer
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(value, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-              Text(label,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 11, color: AppColors.onCardMuted)),
-            ]),
-          ),
-        ]),
-      );
+        TextButton(onPressed: _load, child: Text(t('Yenile', 'Refresh'), style: const TextStyle(color: c, fontWeight: FontWeight.bold))),
+      ]),
+    );
+  }
 
   Widget _card(Widget child) => Container(
         padding: const EdgeInsets.all(14),

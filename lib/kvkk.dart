@@ -29,7 +29,7 @@ class Kvkk {
 
   /// Bu uygulamanın gösterdiği Açık Rıza Metni sürümü. Metin değişince birlikte artırılır
   /// (sunucuda private.riza_version() de aynı anda yükseltilir).
-  static const rizaTextVersion = 1;
+  static const rizaTextVersion = 2;
 
   /// Sunucunun istediği metin sürümü (son kontrolde öğrenilen). Bu uygulamanınkinden yeniyse
   /// pencere rıza almak yerine "uygulamayı güncelleyin" der: eski metne verilen rıza geçersizdir.
@@ -45,8 +45,8 @@ class Kvkk {
 
   static String get consentText => t('KVKK Aydınlatma Metni\'ni okudum ve anladım.', 'I have read and understood the KVKK Information Notice.');
   static String get rizaText => t(
-      'Açık Rıza Metni\'ni okudum; namaz ve kaza kayıtlarımın, dua ve tebrik mesajlarımın işlenmesine ve aile havuzumdaki kişilere gösterilmesine açık rıza veriyorum.',
-      'I have read the Explicit Consent Text; I give my explicit consent for my prayer and kaza records and my dua and greeting messages to be processed and shown to the people in my family circle.');
+      'Açık Rıza Metni\'ni okudum; namaz (Muaf dahil) ve kaza kayıtlarımın, dua ve tebrik mesajlarımın işlenmesine ve metinde yazıldığı ölçüde aile havuzumdaki kişilere gösterilmesine açık rıza veriyorum.',
+      'I have read the Explicit Consent Text; I give my explicit consent for my prayer (including Excused) and kaza records and my dua and greeting messages to be processed and shown to the people in my family circle as described in the text.');
 
   static String? get _uid => Supabase.instance.client.auth.currentUser?.id;
   static List<String> get _users => AppSettings.prefs.getStringList(_kUsers) ?? const [];

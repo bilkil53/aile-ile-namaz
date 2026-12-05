@@ -118,7 +118,7 @@ class DayTimes {
   List<(String, String)> get all => [
         (t('İmsak', 'Imsak'), imsak),
         (t('Güneş', 'Sunrise'), gunes),
-        (date.weekday == DateTime.friday ? t('Cuma', "Jumu'ah") : t('Öğle', 'Dhuhr'), ogle),
+        (date.weekday == DateTime.friday && !AppSettings.isFemale ? t('Cuma', "Jumu'ah") : t('Öğle', 'Dhuhr'), ogle),
         (t('İkindi', 'Asr'), ikindi),
         (t('Akşam', 'Maghrib'), aksam),
         (t('Yatsı', 'Isha'), yatsi),

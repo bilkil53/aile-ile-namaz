@@ -136,9 +136,10 @@ class Push {
       String? tok;
       for (var i = 0; i < 3 && tok == null; i++) {
         try {
-          tok = await fm.getToken();
-        } catch (_) {
-          if (i == 2) rethrow;
+          // İnternet yokken getToken hiç dönmeyebilir: Ayarlar "Kontrol ediliyor…"da takılı kalmasın
+          tok = await fm.getToken().timeout(const Duration(seconds: 15));
+        } catch (e) {
+          if (i == 2 || e is TimeoutException) rethrow; // internet yok: 3 kez beklemeden bildir
           await Future<void>.delayed(const Duration(seconds: 5));
         }
       }
@@ -148,7 +149,11 @@ class Push {
       _set(true, t('Hazır ✓ Uygulama kapalıyken de bildirim gelir', 'Ready ✓ Notifications arrive even when the app is closed'));
     } catch (e) {
       lastErrorDetail = _detail(e);
-      _set(false, t('Kayıt olmadı: ', 'Registration failed: ') + _short(e));
+      _set(
+          false,
+          e is TimeoutException
+              ? t('İnternet yok: kayıt yapılamadı', 'No internet: could not register')
+              : t('Kayıt olmadı: ', 'Registration failed: ') + _short(e));
     }
   }
 
@@ -166,7 +171,7 @@ class Push {
         'lock_screen': AppSettings.lockScreen,
         'lang': Lang.code, // aile bildirimleri bu cihaza bu dilde gelir (sunucu seçer)
         'updated_at': DateTime.now().toUtc().toIso8601String(),
-      }, onConflict: 'user_id,fcm_token');
+      }, onConflict: 'user_id,fcm_token').timeout(const Duration(seconds: 10));
     } catch (e) {
       if (strict) rethrow;
     }

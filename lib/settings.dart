@@ -44,5 +44,15 @@ class AppSettings {
   static bool get lockScreen => _p.getBool('lockScreen') ?? false;
   static Future<void> setNotify(String key, bool v) => _p.setBool(key, v);
 
+  /// Kullanıcı kadın mı? (bireyselde kendi beyanı, ailede reisin belirlediği; bilinmiyorsa false).
+  /// Cuma etiketi ve Cuma hatırlatması kadında gösterilmez. Ayarlar yüklenmeden (testler) false.
+  static bool get isFemale {
+    try {
+      return _p.getString('cuma.myGender') == 'f';
+    } catch (_) {
+      return false;
+    }
+  }
+
   static int get reminderMinutes => _p.getInt('reminderMinutes') ?? 11;
 }

@@ -9,12 +9,14 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../content/daily_content.dart';
 import '../content/family_message.dart';
+import '../cuma_reminder.dart';
 import '../data.dart';
 import '../lang.dart';
 import '../local_store.dart';
 import '../log.dart';
 import '../member_icon.dart';
 import '../models.dart';
+import '../notifications.dart';
 import '../pro.dart';
 import '../settings.dart';
 import '../theme.dart';
@@ -209,7 +211,8 @@ class _FamilyScreenState extends State<FamilyScreen> {
     final uid = r['user_id'] as String?;
     final date = r['prayer_date'] as String?;
     if (uid == null || date == null || !_members.any((m) => m.userId == uid) || !mounted) return;
-    final row = {for (final k in prayerKeys) k: PrayerStatusX.parse(r[k] as String?)};
+    final all = {for (final k in prayerKeys) k: PrayerStatusX.parse(r[k] as String?)};
+    final row = uid == myId ? all : hideExcused(all); // Muaf yalnız kişinin kendisine görünür
     if (date == todayStr()) {
       setState(() => _today = {..._today, uid: row});
     } else if (date == _yStr()) {
@@ -329,11 +332,13 @@ class _FamilyScreenState extends State<FamilyScreen> {
     if (raw == null || !mounted) return;
     try {
       final s = jsonDecode(raw) as Map<String, dynamic>;
+      // Eski sürümün kaydettiği başkasının Muaf'ı da gizlenir
+      Map<String, PrayerStatus> vis(String uid, Map<String, PrayerStatus> m) => uid == myId ? m : hideExcused(m);
       Map<String, Map<String, PrayerStatus>> days(Object? v) => {
             for (final e in ((v ?? {}) as Map<String, dynamic>).entries)
-              e.key: {
+              e.key: vis(e.key, {
                 for (final p in (e.value as Map<String, dynamic>).entries) p.key: PrayerStatusX.parse(p.value as String?)
-              },
+              }),
           };
       final sameDay = s['date'] == todayStr();
       final p = s['pool'] as Map<String, dynamic>;
@@ -577,6 +582,7 @@ class _FamilyScreenState extends State<FamilyScreen> {
           ownerIcon: ownerTitles[res.owner],
           memberGender: res.gender,
           ownerGender: res.ownerGender);
+      await CumaReminder.rememberGender(res.ownerGender);
       _toast(t('🎉 ${titleFor(res.title, viewerIsReis: true)} aile havuzuna katıldı!',
           '🎉 ${titleFor(res.title, viewerIsReis: true)} joined the family circle!'));
       await _load();
@@ -624,6 +630,19 @@ class _FamilyScreenState extends State<FamilyScreen> {
           );
           if (res == null) return;
           await Repo.setMemberRole(pool.id, m.userId, res.title, res.icon, gender: res.gender);
+          // 15 yaş altı simgesi: reise her yıl ocakta yaş kontrolü hatırlatması (kaldırılması karnede)
+          if (kidIcons.contains(res.icon)) unawaited(Notifications.scheduleKidAgeCheck(true));
+        case 'me':
+          final res = await showDialog<(String, String)>(
+            context: context,
+            builder: (_) => _OwnerDialog(
+              initialOwner: ownerTitles.containsKey(m.roleTitle) ? m.roleTitle : 'Aile Reisi',
+              initialGender: m.gender,
+            ),
+          );
+          if (res == null) return;
+          await Repo.setMemberRole(pool.id, m.userId, res.$1, ownerTitles[res.$1]!, gender: res.$2);
+          await CumaReminder.rememberGender(res.$2); // Muaf, Cuma etiketi ve hatırlatmalar hemen güncellenir
         case 'owner':
           if (await _confirm(t('Aile Reisliği ${_label(m)} kişisine devredilsin mi? Bunu geri alamazsın.', 'Hand over leadership of the family to ${_label(m)}? You cannot undo this.')) != true) return;
           await Repo.transferOwnership(pool.id, m.userId);
@@ -1100,8 +1119,8 @@ class _FamilyScreenState extends State<FamilyScreen> {
               onPressed: () async {
                 if (isGuest) return _needLogin(t('Davet kodu oluşturmak', 'create an invite code'));
                 if (_demoLock(t('Davet kodu', 'Invite code'))) return;
-                await Share.share(
-                  t(
+                await SharePlus.instance.share(ShareParams(
+                  text: t(
                       '🕌 Aile ile Namaz uygulamasında aile havuzumuza katıl!\n\n'
                           'Davet kodu: ${pool.displayCode}\n'
                           '(Kodu 5 dakika içinde onaylarım.)\n\n'
@@ -1111,7 +1130,7 @@ class _FamilyScreenState extends State<FamilyScreen> {
                           '(I will approve it within 5 minutes.)\n\n'
                           'App: https://github.com/bilkil53/aile-ile-namaz/releases/latest/download/aile-ile-namaz.apk'),
                   subject: t('Aile Havuzu davet kodu', 'Family Circle invite code'),
-                );
+                ));
               },
               icon: const Icon(Icons.share, color: Colors.white),
             ),
@@ -1388,6 +1407,13 @@ class _FamilyScreenState extends State<FamilyScreen> {
               child: Text(_demo ? '–/5' : '$prayed/5',
                   style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.emerald)),
             ),
+            if (_isOwner && isMe && _members.length > 1)
+              PopupMenuButton<String>(
+                onSelected: (v) => _memberAction(m, v),
+                itemBuilder: (_) => [
+                  PopupMenuItem(value: 'me', child: Text(t('Ünvanım / cinsiyetim', 'My title / gender'))),
+                ],
+              ),
             if (_isOwner && !isMe)
               PopupMenuButton<String>(
                 onSelected: (v) => _memberAction(m, v),
@@ -1472,9 +1498,10 @@ class _TitleDialogState extends State<_TitleDialog> {
   String? _picked;
   String? get _gender => _derived ?? _picked ?? widget.initialGender;
 
-  /// Reisin kendisi: Anne → kadın, Baba → erkek, Aile Reisi → önceki kayıt (yoksa erkek).
+  /// Reisin kendisi: Anne → kadın, Baba → erkek, Aile Reisi → reis seçer (zorunlu; önceki kayıt seçili gelir).
+  String? _ownerPicked;
   String? get _ownerGender =>
-      _owner == 'Anne' ? 'f' : (_owner == 'Baba' ? 'm' : (widget.initialOwnerGender ?? 'm'));
+      _owner == 'Anne' ? 'f' : (_owner == 'Baba' ? 'm' : (_ownerPicked ?? widget.initialOwnerGender));
 
   late final _ctrl =
       TextEditingController(text: reisTitles.containsKey(widget.initialTitle) ? '' : widget.initialTitle);
@@ -1506,6 +1533,11 @@ class _TitleDialogState extends State<_TitleDialog> {
                     onSelected: (_) => setState(() => _owner = e.key),
                   ),
               ]),
+              if (_owner == 'Aile Reisi') ...[
+                const SizedBox(height: 8),
+                Text(t('Senin cinsiyetin (zorunlu)', 'Your gender (required)'), style: const TextStyle(fontWeight: FontWeight.bold)),
+                _GenderChips(value: _ownerGender, onChanged: (g) => setState(() => _ownerPicked = g)),
+              ],
               const Divider(height: 22),
             ],
             Text(widget.subtitle, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
@@ -1538,13 +1570,14 @@ class _TitleDialogState extends State<_TitleDialog> {
               const SizedBox(height: 6),
               Text(iconGroupText(g.key), style: const TextStyle(fontSize: 11, color: AppColors.textMuted)),
               const SizedBox(height: 4),
-              Wrap(spacing: 6, children: [
+              // 38 px: çocuk grubunun 6 simgesi geniş telefonda tek satıra sığar.
+              Wrap(spacing: 5, runSpacing: 5, children: [
                 for (final ic in g.value)
                   GestureDetector(
                     onTap: () => setState(() => _icon = ic),
                     child: Container(
-                      width: 42,
-                      height: 42,
+                      width: 38,
+                      height: 38,
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
                         color: _icon == ic ? AppColors.emeraldContainer : Colors.transparent,
@@ -1563,14 +1596,7 @@ class _TitleDialogState extends State<_TitleDialog> {
                       'The title and icon do not indicate gender. "Excused" is only available for women.'),
                   style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
               const SizedBox(height: 4),
-              Wrap(spacing: 6, children: [
-                for (final g in const ['f', 'm'])
-                  ChoiceChip(
-                    label: Text(g == 'f' ? t('Kadın', 'Female') : t('Erkek', 'Male')),
-                    selected: _gender == g,
-                    onSelected: (_) => setState(() => _picked = g),
-                  ),
-              ]),
+              _GenderChips(value: _gender, onChanged: (g) => setState(() => _picked = g)),
             ],
           ],
         ),
@@ -1578,7 +1604,7 @@ class _TitleDialogState extends State<_TitleDialog> {
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: Text(t('Vazgeç', 'Cancel'))),
         FilledButton(
-          onPressed: _gender == null ? null : () => Navigator.pop(
+          onPressed: _gender == null || (widget.askOwner && _ownerGender == null) ? null : () => Navigator.pop(
               context,
               _TitleResult(custom.isNotEmpty ? custom : _title, _icon, widget.askOwner ? _owner : null, _gender,
                   widget.askOwner ? _ownerGender : null)),
@@ -1587,6 +1613,70 @@ class _TitleDialogState extends State<_TitleDialog> {
       ],
     );
   }
+}
+
+/// Kadın / Erkek seçimi (ünvan pencerelerinde ortak).
+class _GenderChips extends StatelessWidget {
+  final String? value;
+  final ValueChanged<String> onChanged;
+  const _GenderChips({required this.value, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) => Wrap(spacing: 6, children: [
+        for (final g in const ['f', 'm'])
+          ChoiceChip(
+            label: Text(g == 'f' ? t('Kadın', 'Female') : t('Erkek', 'Male')),
+            selected: value == g,
+            onSelected: (_) => onChanged(g),
+          ),
+      ]);
+}
+
+/// Aile Reisinin kendi ünvanı ve cinsiyeti (sonradan düzeltmek için). Dönüş: (ünvan, cinsiyet).
+class _OwnerDialog extends StatefulWidget {
+  final String initialOwner;
+  final String? initialGender;
+  const _OwnerDialog({required this.initialOwner, this.initialGender});
+
+  @override
+  State<_OwnerDialog> createState() => _OwnerDialogState();
+}
+
+class _OwnerDialogState extends State<_OwnerDialog> {
+  late String _owner = widget.initialOwner;
+  late String? _picked = widget.initialGender;
+  String? get _gender => _owner == 'Anne' ? 'f' : (_owner == 'Baba' ? 'm' : _picked);
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: Text(t('Ünvanım ve cinsiyetim', 'My title and gender'), style: const TextStyle(fontSize: 15)),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Wrap(spacing: 6, children: [
+              for (final e in ownerTitles.entries)
+                ChoiceChip(
+                  label: Text('${e.value} ${roleText(e.key)}'),
+                  selected: _owner == e.key,
+                  onSelected: (_) => setState(() => _owner = e.key),
+                ),
+            ]),
+            if (_owner == 'Aile Reisi') ...[
+              const SizedBox(height: 10),
+              Text(t('Cinsiyetin (zorunlu)', 'Your gender (required)'), style: const TextStyle(fontWeight: FontWeight.bold)),
+              Text(t('"Muaf" yalnız kadına açılır.', '"Excused" is only available for women.'),
+                  style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+              _GenderChips(value: _gender, onChanged: (g) => setState(() => _picked = g)),
+            ],
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: Text(t('Vazgeç', 'Cancel'))),
+          FilledButton(
+            onPressed: _gender == null ? null : () => Navigator.pop(context, (_owner, _gender!)),
+            child: Text(t('Kaydet', 'Save')),
+          ),
+        ],
+      );
 }
 
 /// "Genel dua" seçimi: mesaj boş gönderilir, her alıcı hazır duayı kendi dilinde görür.

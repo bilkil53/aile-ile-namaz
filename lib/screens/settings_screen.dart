@@ -244,8 +244,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             'Some sections could not be read and are marked as missing in the file. Try again later.'));
       }
       try {
-        await Share.shareXFiles([XFile(file.path, mimeType: 'application/json')],
-            subject: t('Aile İle Namaz — verilerim', 'Aile İle Namaz — my data'));
+        await SharePlus.instance.share(ShareParams(files: [XFile(file.path, mimeType: 'application/json')],
+            subject: t('Aile İle Namaz — verilerim', 'Aile İle Namaz — my data')));
       } catch (e) {
         Log.warn('verilerimi indir (paylaşım)', e);
         if (mounted) _toast(t('Paylaşım ekranı açılamadı. Tekrar dene.', 'Could not open the share screen. Try again.'));
@@ -1055,13 +1055,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
               _divider(),
               _tapRow(t('Uygulamayı paylaş', 'Share the app'), Icons.share, () async {
                 // Telefonun paylaşım penceresi: WhatsApp, Gmail, Mesajlar, Telegram…
-                await Share.share(
-                  t('🕌 Aile ile Namaz — ailenle birlikte namaz takibi, kaza takibi ve aile havuzu.\n\n'
+                await SharePlus.instance.share(ShareParams(
+                  text: t('🕌 Aile ile Namaz — ailenle birlikte namaz takibi, kaza takibi ve aile havuzu.\n\n'
                       'Android için indir: $_repo/releases/latest/download/aile-ile-namaz.apk',
                     '🕌 Aile ile Namaz — prayer tracking, kaza tracking and a family circle, together with your family.\n\n'
                       'Download for Android: $_repo/releases/latest/download/aile-ile-namaz.apk'),
                   subject: t('Aile ile Namaz uygulaması', 'Aile ile Namaz app'),
-                );
+                ));
               }),
               _tapRow(t('Öneri yaz', 'Send feedback'), Icons.mail_outline, _mail, sub: t('Mail uygulaması açılır', 'Opens your email app')),
               _tapRow(t('Hata kaydı', 'Error log'), Icons.bug_report_outlined,

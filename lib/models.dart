@@ -32,6 +32,10 @@ extension PrayerStatusX on PrayerStatus {
       };
 }
 
+/// Muaf yalnız kişinin kendisine görünür: başkasının kaydında Muaf boş (—) gösterilir.
+Map<String, PrayerStatus> hideExcused(Map<String, PrayerStatus> m) =>
+    {for (final e in m.entries) e.key: e.value == PrayerStatus.excused ? PrayerStatus.none : e.value};
+
 /// Veritabanındaki sütun adları (daily_prayers).
 const prayerKeys = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'];
 
@@ -66,8 +70,8 @@ const reisTitles = {
   'Kızı': '🧕🎀',
   'Annesi': '🧕',
   'Babası': '🧔',
-  'Kardeşi': '🧒',
-  'Torunu': '🧒',
+  'Kardeşi': '👦',
+  'Torunu': '👦',
   'Gelini': '🧕',
   'Damadı': '👨',
   'Dedesi': '👴',
@@ -75,17 +79,24 @@ const reisTitles = {
   'Aile Ferdi': '👥',
 };
 
-/// Erkek ünvan/simgeler: bu kişilerde "Muaf" seçeneği gösterilmez (Aile Reisi erkek kabul edilir).
+/// Erkek ünvan/simgeler: bu kişilerde "Muaf" seçeneği gösterilmez. "Aile Reisi" ve 🏡 cinsiyet
+/// belirtmez (reis kadın da olabilir): reisin cinsiyeti onayda ya da "Ünvanım" penceresinde seçilir.
 const femaleTitles = {'Anne', 'Kızı', 'Annesi', 'Ninesi', 'Gelini'};
-const maleTitles = {'Aile Reisi', 'Baba', 'Oğlu', 'Babası', 'Dedesi', 'Damadı'};
-const maleIcons = {'🧔', '👨', '👴', '👱‍♂️', '👦', '🏡'};
+const maleTitles = {'Baba', 'Oğlu', 'Babası', 'Dedesi', 'Damadı'};
+const maleIcons = {'🧔', '👨', '👴', '👱‍♂️', '👦', kidBoy};
 
 /// Başörtülü kız çocuğu: 🧕 + 🎀 (anneden ayırmak için küçük fiyonk rozetiyle çizilir).
 const girlScarf = '🧕🎀';
 
 /// Başörtüsüz kız çocuğu: 👧 + 🎀.
 const girlPlain = '👧🎀';
-const femaleIcons = {'🧕', '🧕🏻', '🧕🏼', '🧕🏽', '🧕🏾', '🧕🏿', '👩', '👵', '👱‍♀️', '👧', girlScarf, girlPlain};
+
+/// 15 yaş altı çocuk simgeleri (köşesinde 🌱 fidan rozeti). Yalnız bu simgedeki üye çocuk karnesine
+/// girer; sunucudaki liste (geçiş 58, private.is_child_icon) bununla aynı olmalı.
+const kidBoy = '👦🌱', kidGirl = '👧🌱', kidGirlScarf = '🧕🌱';
+const kidIcons = {kidBoy, kidGirl, kidGirlScarf};
+
+const femaleIcons = {'🧕', '🧕🏻', '🧕🏼', '🧕🏽', '🧕🏾', '🧕🏿', '👩', '👵', '👱‍♀️', '👧', girlScarf, girlPlain, kidGirl, kidGirlScarf};
 
 /// Muaf seçeneği bu kişi için geçerli mi? Bilinmiyorsa (bireysel mod) gösterilir.
 bool canBeExcused(String role, String icon, [String? gender]) {
@@ -141,7 +152,7 @@ String roleText(String tr) => Lang.isEn ? (_kinEn[tr] ?? tr) : tr;
 const iconGroups = <String, List<String>>{
   'Kadın / Anne / Eş': ['🧕', '👩', '👵', '👱‍♀️'],
   'Erkek / Baba / Eş': ['🧔', '👨', '👴', '👱‍♂️'],
-  'Erkek / Kız / Çocuk': ['👦', girlScarf, girlPlain, '🧒'],
+  'Çocuk (🌱 = 15 yaş altı)': ['👦', girlScarf, girlPlain, kidBoy, kidGirlScarf, kidGirl],
   'Diğer': ['🏡', '👤', '👥', '🌟', '🕌'],
 };
 
@@ -150,7 +161,7 @@ String iconGroupText(String tr) => Lang.isEn
     ? const {
           'Kadın / Anne / Eş': 'Woman / Mother / Wife',
           'Erkek / Baba / Eş': 'Man / Father / Husband',
-          'Erkek / Kız / Çocuk': 'Boy / Girl / Child',
+          'Çocuk (🌱 = 15 yaş altı)': 'Child (🌱 = under 15)',
           'Diğer': 'Other',
         }[tr] ??
         tr

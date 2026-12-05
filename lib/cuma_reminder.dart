@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart' show ValueNotifier, visibleForTesting;
 import 'package:intl/intl.dart' show DateFormat;
 
 import 'content/content_en.dart';
@@ -40,9 +40,17 @@ class CumaReminder {
 
   static final Map<String, Timer> _timers = {};
 
+  /// Kayıtlı cinsiyet değişince artar: açık ekranlar (Bugün: Muaf, Cuma etiketi) yenilenir.
+  static final genderChanged = ValueNotifier<int>(0);
+
   /// Bilinen cinsiyeti hafızada tut (reis ünvan verince belirlenir; tek kalınca da geçerli).
+  /// Değişirse hatırlatmalar yeniden kurulur (kadında Cuma hatırlatması yerine normal Öğle).
   static Future<void> rememberGender(String? g) async {
-    if (g == 'm' || g == 'f') await AppSettings.prefs.setString(_kGender, g!);
+    if (g != 'm' && g != 'f') return;
+    if (AppSettings.prefs.getString(_kGender) == g) return;
+    await AppSettings.prefs.setString(_kGender, g!);
+    genderChanged.value++;
+    unawaited(Notifications.reschedule());
   }
 
   /// Bir vakit işaretlenince çağrılır. 15 sn bekler (hızlı değiştirmeler için), son duruma bakar.

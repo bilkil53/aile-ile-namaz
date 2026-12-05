@@ -54,8 +54,10 @@ class LocalStore {
       k.startsWith('lp_') ||
       k.startsWith('pro.') ||
       k.startsWith('cuma.') ||
+      k.startsWith('karne.') ||
+      k.startsWith('muaf.') ||
       k.startsWith('sync.') ||
-      const {'lk', 'queue', 'myName', 'familySnapshot'}.contains(k);
+      const {'lk', 'queue', 'myName', 'familySnapshot', 'childWeek'}.contains(k);
 
   /// Telefondaki kişisel verileri (bekleyen kuyruk, gün/kaza önbelleği, ad, aile görünümü) bu hesaba
   /// bağlar. Başka bir hesabın verisi varsa önce silinir: bir hesabın bekleyen kaydı başka hesaba
