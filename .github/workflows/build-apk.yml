@@ -184,13 +184,25 @@ jobs:
       - name: Gradle ayarları (bildirim eklentisi için Java kütüphane desteği)
         run: |
           python3 - <<'PY'
-          import os
+          import os, re
           kts = 'android/app/build.gradle.kts'
           if os.path.exists(kts):
               s = open(kts, encoding='utf-8').read()
               if 'isCoreLibraryDesugaringEnabled' not in s:
                   s = s.replace('compileOptions {', 'compileOptions {\n        isCoreLibraryDesugaringEnabled = true', 1)
                   s += '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n    implementation("androidx.core:core:1.13.1")\n}\n'
+              # flutter_local_notifications 23: uygulamada compileSdk en az 37, AGP en az 9.1.1 ister
+              old = 'compileSdk = flutter.compileSdkVersion'
+              new = 'compileSdk = maxOf(flutter.compileSdkVersion, 37)'
+              if old not in s and new not in s: raise SystemExit('compileSdk satırı bulunamadı; bildirim eklentisi 37 ister')
+              s = s.replace(old, new, 1)
+              st = 'android/settings.gradle.kts'
+              t = open(st, encoding='utf-8').read()
+              m = re.search(r'id\("com\.android\.application"\) version "(\d+)\.(\d+)\.(\d+)"', t)
+              if not m: raise SystemExit('AGP sürümü bulunamadı')
+              if tuple(map(int, m.groups())) < (9, 1, 1):
+                  t = t.replace(m.group(0), 'id("com.android.application") version "9.1.1"', 1)
+                  open(st, 'w', encoding='utf-8').write(t)
               open(kts, 'w', encoding='utf-8').write(s)
           else:
               p = 'android/app/build.gradle'
