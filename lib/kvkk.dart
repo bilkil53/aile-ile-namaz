@@ -8,6 +8,7 @@ import 'log.dart';
 import 'push.dart';
 import 'settings.dart';
 import 'theme.dart';
+import 'update_checker.dart';
 
 /// KVKK: giriş öncesi İKİ AYRI beyan alınır (Kurul'un 2026/347 sayılı İlke Kararı: aydınlatma ve
 /// açık rıza ayrı metinlerle, ayrı onaylarla alınır):
@@ -31,9 +32,13 @@ class Kvkk {
   /// (sunucuda private.riza_version() de aynı anda yükseltilir).
   static const rizaTextVersion = 2;
 
-  /// Sunucunun istediği metin sürümü (son kontrolde öğrenilen). Bu uygulamanınkinden yeniyse
-  /// pencere rıza almak yerine "uygulamayı güncelleyin" der: eski metne verilen rıza geçersizdir.
-  static int _requiredVersion = 0;
+  /// Sunucunun istediği metin sürümü (son kontrolde öğrenilen, telefonda saklanır: internetsiz yeniden
+  /// açılışta da eski metinle rıza alınmaz) bu uygulamanınkinden yeni: pencere rıza almak yerine
+  /// "uygulamayı güncelleyin" der ve güncellemeyi kendisi sunar; açılıştaki güncelleme penceresi ikinci
+  /// kez çıkmaz (UpdateChecker.check). Yalnız oturum açıkken (çıkış yapana açılış penceresi gösterilir).
+  /// Eski metne verilen rıza geçersizdir.
+  static bool get updateRequired => _uid != null && (AppSettings.prefs.getInt(_kRequired) ?? 0) > rizaTextVersion;
+  static const _kRequired = 'riza.required';
   static const _kLegacyGiven = 'kvkk.consent', _kLegacySynced = 'kvkk.synced';
   static String get _page => Lang.isEn
       ? 'https://bilkil53.github.io/aile-ile-namaz/privacy-en.html'
@@ -181,7 +186,7 @@ class Kvkk {
         // Profil satırı yoksa kayıt yazılamaz: sormak sonsuz pencereye döner, bu durumda engellenmez
         if (j['profil'] == false) return false;
         final reqVer = (j['gerekli_version'] as num?)?.toInt() ?? 1;
-        _requiredVersion = reqVer;
+        await p.setInt(_kRequired, reqVer);
         final localGiven = _users.contains(uid) && _rizaUsers.contains(uid);
         final localSynced = (p.getBool(_kSynced(uid)) ?? false) && (p.getBool(_kRizaSynced(uid)) ?? false);
         switch (decide(
@@ -222,25 +227,46 @@ class Kvkk {
   /// eklenmeden önce giriş yapmış olanlar). Vazgeçerse oturum kapatılır (gezinti moduyla devam edebilir).
   static Future<void> askIfNeeded(BuildContext context) async {
     if (given) return;
-    if (_requiredVersion > rizaTextVersion) {
-      // Sunucudaki metin bu uygulamadakinden yeni: eski metne rıza alınmaz, güncelleme istenir
-      await showDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (ctx) => PopScope(
-          canPop: false,
-          child: AlertDialog(
-            icon: const Icon(Icons.system_update, color: AppColors.emerald, size: 30),
-            title: Text(t('Uygulamayı güncelleyin', 'Please update the app')),
-            content: Text(t(
-                'Gizlilik metinlerimiz güncellendi. Yeni metni okuyup onaylayabilmek için uygulamanın son sürümünü kurun. Şimdilik oturumunuz kapatılır; uygulamayı gezinti modunda görüntüleyebilirsiniz.',
-                'Our privacy texts have been updated. Please install the latest version of the app to read and accept the new text. For now you will be signed out; you can still view the app in browsing mode.')),
-            actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: Text(t('Tamam', 'OK')))],
+    if (updateRequired) {
+      // Sunucudaki metin bu uygulamadakinden yeni: eski metne rıza alınmaz, güncelleme istenir. Oturum
+      // kapatılmaz (güncelleyince yeniden giriş gerekmesin); pencere güncellenene ya da çıkış yapılana kadar
+      // kapanmaz, bu arada uygulama kullanılmaz. Sunucu, rızası güncel olmayanı aileye zaten göstermez.
+      while (context.mounted && _uid != null) {
+        final signOut = await showDialog<bool>(
+          context: context,
+          barrierDismissible: false,
+          builder: (ctx) => PopScope(
+            canPop: false,
+            child: AlertDialog(
+              icon: const Icon(Icons.system_update, color: AppColors.emerald, size: 30),
+              title: Text(t('Uygulamayı güncelleyin', 'Please update the app')),
+              content: Text(t(
+                  'Gizlilik metinlerimiz güncellendi. Yeni metni okuyup onaylayabilmek için uygulamanın son sürümünü kurun. Güncelleyince oturumunuz açık kalır.',
+                  'Our privacy texts have been updated. Please install the latest version of the app to read and accept the new text. You will stay signed in after updating.')),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(t('Çıkış yap', 'Sign out'))),
+                FilledButton(onPressed: () => Navigator.pop(ctx, false), child: Text(t('Güncelle', 'Update'))),
+              ],
+            ),
           ),
-        ),
-      );
-      await Push.unregister(signOut: true);
-      await Repo.signOut();
+        );
+        if (signOut == true) {
+          await Push.unregister(signOut: true);
+          await Repo.signOut();
+          return;
+        }
+        final l = await UpdateChecker.latest();
+        if (!context.mounted) return;
+        if (l != null && l.$1 > await UpdateChecker.currentBuild()) {
+          if (!context.mounted) return;
+          await UpdateChecker.install(context, l.$1);
+        } else if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+              content: Text(t('Güncelleme bulunamadı; internet bağlantınızı kontrol edip yeniden deneyin.',
+                  'No update found; check your internet connection and try again.'))));
+          await Future<void>.delayed(const Duration(seconds: 2));
+        }
+      }
       return;
     }
     final updated = _onlyAck;

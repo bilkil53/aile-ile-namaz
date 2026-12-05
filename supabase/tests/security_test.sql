@@ -9,7 +9,7 @@ do $$
 declare
   u uuid; p uuid; male uuid; fem uuid;
   fails text := ''; passed int := 0; skipped text := ''; uyari text := ''; rv int;
-  n int;
+  n int; kisitli boolean;
 begin
   -- Aile görünürlüğü testleri ikinci bir üye ister: en az iki üyeli bir havuz seçilir (yoksa test başarısız)
   select m.user_id, m.pool_id into u, p from public.pool_members m
@@ -277,9 +277,21 @@ begin
     insert into public.daily_prayers(user_id, prayer_date, fajr) values
       (male, (now() at time zone 'Europe/Istanbul')::date, 'PRAYED'), (male, '2001-01-01', 'PRAYED')
       on conflict (user_id, prayer_date) do update set fajr = 'PRAYED';
+    -- Muaf C (62): tablo doğrudan yalnız kendi satırını okutur; aile bugünü family_day_prayers (60) ile görür.
+    -- 62 olmayan veritabanında eski kural sınanır (aynı dosya iki veritabanında koşar).
+    kisitli := not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'daily_prayers'
+                             and policyname = 'daily_prayers_select' and qual like '%shares_pool_with%');
     perform set_config('request.jwt.claims', json_build_object('sub', u, 'role', 'authenticated')::text, true);
     set local role authenticated;
-    if (select count(*) from public.daily_prayers where user_id = male and prayer_date = '2001-01-01') <> 0 then
+    if kisitli then
+      if (select count(*) from public.daily_prayers where user_id = male) <> 0 then
+        fails := fails || 'aile_ham_kaydi_okuyor; ';
+      elsif (select count(*) from public.family_day_prayers('2001-01-01') f where f.user_id = male) <> 0 then
+        fails := fails || 'aile_eski_gecmisi_gorunuyor; ';
+      elsif (select count(*) from public.family_day_prayers((now() at time zone 'Europe/Istanbul')::date) f where f.user_id = male) <> 1 then
+        fails := fails || 'aile_bugunu_goremiyor; ';
+      else passed := passed + 1; end if;
+    elsif (select count(*) from public.daily_prayers where user_id = male and prayer_date = '2001-01-01') <> 0 then
       fails := fails || 'aile_eski_gecmisi_gorunuyor; ';
     elsif (select count(*) from public.daily_prayers where user_id = male and prayer_date = (now() at time zone 'Europe/Istanbul')::date) <> 1 then
       fails := fails || 'aile_bugunu_goremiyor; ';

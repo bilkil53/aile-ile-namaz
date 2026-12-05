@@ -56,6 +56,7 @@ class _FamilyScreenState extends State<FamilyScreen> {
   RealtimeChannel? _meChannel;
   String? _eventsPoolId;
   Timer? _debounce;
+  Timer? _dayDebounce;
 
   int _idx(int len) => (_sel >= 0 && _sel < len) ? _sel : 0;
   Pool? get _pool => _pools.isEmpty ? null : _pools[_idx(_pools.length)];
@@ -182,6 +183,7 @@ class _FamilyScreenState extends State<FamilyScreen> {
   void dispose() {
     Pro.changed.removeListener(_proRebuild);
     _debounce?.cancel();
+    _dayDebounce?.cancel();
     _ticker?.cancel();
     _offlineRetry?.cancel();
     if (_poolChannel != null) supa.removeChannel(_poolChannel!);
@@ -205,7 +207,34 @@ class _FamilyScreenState extends State<FamilyScreen> {
         .subscribe();
   }
 
-  /// Sadece değişen kişinin satırını günceller (tüm ekranı yeniden yüklemez).
+  /// Ailede biri Kıldı/Kılmadı işaretleyince (aile olayı) bugün ve dünün kayıtları sunucudan yeniden okunur.
+  /// Namaz tablosu başkasının satırını artık iletmez (Muaf C, geçiş 62); family_day_prayers Muaf'ı gizler.
+  void _onPoolEvent(PostgresChangePayload p) {
+    final r = p.newRecord;
+    final type = r['event_type'] as String?;
+    if (r['sender_id'] == myId || !const {'PRAYED', 'MISSED', 'ALL_PRAYED'}.contains(type)) return;
+    _dayDebounce?.cancel();
+    _dayDebounce = Timer(const Duration(milliseconds: 600), _reloadDays);
+  }
+
+  Future<void> _reloadDays() async {
+    final ids = [for (final m in _members) m.userId];
+    if (ids.isEmpty || !mounted) return;
+    try {
+      final r = await Future.wait([Repo.dayPrayers(ids, todayStr()), Repo.dayPrayers(ids, _yStr())]);
+      if (!mounted) return;
+      setState(() {
+        _today = r[0];
+        _yesterday = r[1];
+      });
+      unawaited(_saveSnapshot());
+    } catch (_) {
+      // Bağlantı yoksa ekran son bilinen hâliyle kalır; açılışta/yenilemede güncellenir
+    }
+  }
+
+  /// Sadece değişen kişinin satırını günceller (tüm ekranı yeniden yüklemez). Geçiş 62'den sonra
+  /// Realtime yalnız kendi satırımı iletir (başka cihazdan işaretleme).
   void _onPrayerChange(PostgresChangePayload p) {
     final r = p.newRecord;
     final uid = r['user_id'] as String?;
@@ -240,6 +269,7 @@ class _FamilyScreenState extends State<FamilyScreen> {
         .onPostgresChanges(event: PostgresChangeEvent.all, schema: 'public', table: 'pool_members', filter: f, callback: _refreshSoon)
         .onPostgresChanges(event: PostgresChangeEvent.all, schema: 'public', table: 'join_requests', filter: f, callback: _refreshSoon)
         .onPostgresChanges(event: PostgresChangeEvent.all, schema: 'public', table: 'kaza_summary', callback: _onKazaChange)
+        .onPostgresChanges(event: PostgresChangeEvent.insert, schema: 'public', table: 'pool_events', filter: f, callback: _onPoolEvent)
         .subscribe();
     _eventsPoolId = poolId;
   }

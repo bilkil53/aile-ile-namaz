@@ -330,7 +330,7 @@ class Repo {
     }
   }
 
-  /// Bir vakti kaydeder. Önce telefona yazılır; aile bildirimi 15 sn, buluta yazma 20 sn sonra
+  /// Bir vakti kaydeder. Önce telefona yazılır; buluta yazma 20 sn sonra, aile bildirimi yazımdan sonra
   /// son duruma göre yapılır (hızlı değiştirmelerde tek yazma, tek bildirim). İnternet yoksa kayıt
   /// telefonda bekler ve bağlantı gelince arka planda otomatik gönderilir. Kullanıcıya uyarı
   /// gösterilmez; ekrandaki küçük simge bekliyor (⏳) / bulutta (☁️✓) durumunu sessizce gösterir.
@@ -365,14 +365,8 @@ class Repo {
     if (undoFrom != null) await _undoAutoMuaf(undoFrom);
     final id = '$day|$key';
     if (day == todayStr()) _pendingAnnounce.add(id);
-    // Aile bildirimi 15 sn, buluta yazma 20 sn sonra (son duruma göre, tek sefer)
-    _announceTimers.remove(id)?.cancel();
-    if (day == todayStr()) {
-      _announceTimers[id] = Timer(const Duration(seconds: 15), () async {
-        _announceTimers.remove(id);
-        if (await _announce(day, key)) _pendingAnnounce.remove(id);
-      });
-    }
+    // Buluta yazma 20 sn sonra; aile bildirimi yazım sunucuya ulaşınca (syncNow, son duruma göre, tek sefer).
+    // Sıra önemli: aile ekranı bildirim gelince kaydı sunucudan yeniden okur (Muaf C, geçiş 62).
     _writeTimers.remove(id)?.cancel();
     _writeTimers[id] = Timer(const Duration(seconds: 20), () {
       _writeTimers.remove(id);
@@ -399,7 +393,6 @@ class Repo {
       await LocalStore.markSynced(type);
     } catch (_) {}
   }
-  static final Map<String, Timer> _announceTimers = {};
   static final Set<String> _pendingAnnounce = {};
   static final Map<String, String> _announced = {};
   static Timer? _retry;
@@ -453,9 +446,9 @@ class Repo {
       }
       _retry?.cancel();
       _retry = null;
-      // 15 sn'de internet yüzünden gidemeyen bildirimler
+      // Kaydı sunucuya ulaşmış (bekleme süresi bitmiş) işaretlerin aile bildirimleri
       for (final id in _pendingAnnounce.toList()) {
-        if (_announceTimers.containsKey(id)) continue;
+        if (_writeTimers.containsKey(id)) continue; // önce kayıt sunucuya yazılır
         final parts = id.split('|');
         if (await _announce(parts[0], parts[1])) _pendingAnnounce.remove(id);
       }
@@ -801,11 +794,10 @@ class Repo {
     Pro.reset();
     _myName = null;
     _poolIds = null;
-    for (final t in [..._writeTimers.values, ..._announceTimers.values]) {
+    for (final t in _writeTimers.values) {
       t.cancel();
     }
     _writeTimers.clear();
-    _announceTimers.clear();
     _pendingAnnounce.clear();
     _announced.clear();
     _retry?.cancel();

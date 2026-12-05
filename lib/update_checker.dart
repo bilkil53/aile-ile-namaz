@@ -11,6 +11,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'kvkk.dart';
 import 'lang.dart';
 import 'log.dart';
 import 'theme.dart';
@@ -306,6 +307,8 @@ class UpdateChecker {
       final latest = buildOfTag(tag);
       if (latest > 0 && !isDemo) _tag = tag;
       if (latest <= current) return;
+      // Rıza metni güncellemesi bekliyorsa güncellemeyi rıza penceresi sunar (iki pencere üst üste çıkmasın)
+      if (Kvkk.updateRequired) return;
 
       final notes = notesOf(body['body'] as String?);
       // Bu sürüm artık desteklenmiyorsa (ör. gizlilik metni / güvenlik değişikliği) "Sonra" gösterilmez
