@@ -253,6 +253,47 @@ class Repo {
     }
   }
 
+  /// Muaf haftasının başlangıcını sunucudaki kendi kayıtlarımdan bulur (oturum kapanınca ya da telefon
+  /// değişince hafta kaybolmasın); gönderilmemiş işaretlerim üstüne konur, günler telefona da yazılır. Sunucuya ulaşılamazsa telefondaki
+  /// kayıt geçerli kalır. En fazla yarım saatte bir sorulur. Dönüş: başlangıç değişti mi.
+  static String? _muafCheckedUid;
+  static DateTime? _muafCheckedAt;
+  static Future<bool> syncMuafStart() async {
+    if (isGuest) return false;
+    final now = DateTime.now();
+    final at = _muafCheckedAt;
+    if (_muafCheckedUid == myId && at != null && now.difference(at) < const Duration(minutes: 30)) return false;
+    final from = Notifications.dateKey(DateTime(now.year, now.month, now.day - Notifications.muafScanDays + 1));
+    try {
+      final rows = await supa
+          .from('daily_prayers')
+          .select('prayer_date, fajr, dhuhr, asr, maghrib, isha')
+          .eq('user_id', myId)
+          .gte('prayer_date', from)
+          .lte('prayer_date', todayStr())
+          .timeout(const Duration(seconds: 8));
+      final days = {
+        for (final r in rows)
+          r['prayer_date'] as String: {for (final k in prayerKeys) k: PrayerStatusX.parse(r[k] as String?)},
+      };
+      _muafCheckedUid = myId;
+      _muafCheckedAt = now;
+      Map<String, PrayerStatus> dayOf(String d) => {...?days[d], ..._pendingFor(d)};
+      // Okunan günler telefona da yazılır: durdurma kuralı (son elle Kıldı / Kılmadı) oturum açılınca ya da
+      // başka telefonda eski günleri de görsün (yoksa durmuş hafta yeniden yazılır)
+      for (final d in days.keys) {
+        await LocalStore.saveDay(d, dayOf(d));
+      }
+      final start = Notifications.muafStartFrom(now, dayOf);
+      final changed = await Notifications.applyServerStart(start, now);
+      if (changed) unawaited(Notifications.reschedule()); // hafta sürüyor: hatırlatmalar susar
+      return changed;
+    } catch (e) {
+      Log.warn('muaf haftası', e); // çevrimdışı: telefondaki başlangıç kullanılır
+      return false;
+    }
+  }
+
   static Map<String, PrayerStatus> _pendingFor(String date) => {
         for (final o in LocalStore.queue())
           if (o['t'] == 'prayer' && o['date'] == date) o['key'] as String: PrayerStatusX.parse(o['status'] as String?),
@@ -315,13 +356,18 @@ class Repo {
   static final rejectNotice = ValueNotifier<int>(0);
 
   /// Muaf haftası geri alındı: [from] gününden beri otomatik yazılan Muaf'lar (sunucunun kabul ettiği
-  /// günlerde) Bekliyor'a döner; önceki haftanınkiler kalır.
-  static Future<void> _undoAutoMuaf(String from) async {
+  /// günlerde) Bekliyor'a döner; önceki haftanınkiler kalır. [keep] gününün Muaf'ları kalır ve elle işaret
+  /// sayılır (kullanıcı kararı, 5 Ara 2026: geçmiş gün sıfırlanınca bugünün Muaf'ları silinmez).
+  static Future<void> _undoAutoMuaf(String from, {String? keep}) async {
     final now = DateTime.now();
     for (final slot in Notifications.autoMuafSlots()) {
       final i = slot.indexOf('|');
       final date = slot.substring(0, i), key = slot.substring(i + 1);
       if (date.compareTo(from) < 0) continue;
+      if (date == keep) {
+        await Notifications.markAutoMuaf(date, key, false);
+        continue;
+      }
       if (isPrayerDateWritable(date, now) && LocalStore.day(date)[key] == PrayerStatus.excused) {
         await setPrayer(key: key, status: PrayerStatus.none, date: date); // elle yazım kaydı da siler
       } else {
@@ -362,7 +408,16 @@ class Repo {
       Notifications.rescheduleSoon();
     }
     final undoFrom = muaf?.undoFrom;
-    if (undoFrom != null) await _undoAutoMuaf(undoFrom);
+    if (undoFrom != null) {
+      // Geçmiş gün sıfırlandı: bugünün Muaf'ları kalır; bugünde 2 Muaf varsa hafta bugünden yeniden başlar
+      final today = todayStr();
+      await _undoAutoMuaf(undoFrom, keep: day == today ? null : today);
+      final t = LocalStore.day(today);
+      if (day != today && Notifications.muafDay(t)) {
+        await Notifications.onManualMark(DateTime.parse(today), const {}, t);
+        unawaited(Notifications.reschedule());
+      }
+    }
     final id = '$day|$key';
     if (day == todayStr()) _pendingAnnounce.add(id);
     // Buluta yazma 20 sn sonra; aile bildirimi yazım sunucuya ulaşınca (syncNow, son duruma göre, tek sefer).
@@ -794,6 +849,8 @@ class Repo {
     Pro.reset();
     _myName = null;
     _poolIds = null;
+    _muafCheckedUid = null; // yeni oturumda Muaf haftası sunucudan yeniden bulunur
+    _muafCheckedAt = null;
     for (final t in _writeTimers.values) {
       t.cancel();
     }

@@ -132,18 +132,26 @@ class _TodayScreenState extends State<TodayScreen> {
   /// vakte yazılmaz; yazılan vakit dokunarak değiştirilebilir ve bu oturumda yeniden yazılmaz. Hafta içinde elle
   /// Kıldı / Kılmadı işaretlenince durur. Başka telefondaki işaret ezilmesin diye yalnız sunucudan yüklemeden sonra.
   final _autoMuafDone = <String>{};
+  int _autoMuafEpoch = 0; // hafta başlangıcı değişince _autoMuafDone sıfırlanır
   final _autoMuafFetched = <String>{}; // 2 gün öncesi oturumda bir kez sunucudan okunur
   bool _muafAheadNow = false; // build başına bir kez hesaplanır
   bool _autoMuafRunning = false;
   bool _serverLoaded = false;
   Future<void> _autoMuaf() async {
-    final now = DateTime.now();
-    if (isGuest || !_canExcuse || !_serverLoaded || _autoMuafRunning || !Notifications.muafAhead()) return;
-    final times = _times;
-    final start = Notifications.muafStart(now);
-    if (times == null || !_isSameDay(times.date, now) || start == null) return;
+    if (isGuest || !_canExcuse || !_serverLoaded || _autoMuafRunning) return;
     _autoMuafRunning = true;
     try {
+      // Başlangıç günü önce sunucudan (oturum kapanınca / telefon değişince kaybolmasın), olmazsa telefondan
+      if (await Repo.syncMuafStart() && mounted) setState(() {});
+      // Hafta geri alınıp yeniden başladıysa önceki yazımlar boşaltılmıştır: yeniden yazılabilsin
+      if (_autoMuafEpoch != Notifications.muafEpoch) {
+        _autoMuafEpoch = Notifications.muafEpoch;
+        _autoMuafDone.clear();
+      }
+      final now = DateTime.now();
+      final times = _times;
+      final start = Notifications.muafStart(now);
+      if (!mounted || times == null || !_isSameDay(times.date, now) || start == null || !Notifications.muafAhead()) return;
       for (final back in [2, 1, 0]) {
         final day = DateTime(now.year, now.month, now.day - back);
         if (!Notifications.inMuafWeek(day, start)) continue;

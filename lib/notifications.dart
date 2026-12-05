@@ -221,12 +221,16 @@ class Notifications {
 
   /// Muaf haftası: kullanıcı bir günde en az 2 vakti kendisi Muaf işaretlerse o gün ve sonraki 7 gün
   /// "N dakika kaldı" ve "kıldın mı?" bildirimleri kurulmaz; aile, günün ayeti ve mübarek gün bildirimleri sürer.
-  /// Başlangıç yalnız dokunulan telefonda saklanır (aynı hesabın öbür cihazı otomatik Muaf'ları elle sayıp
-  /// haftayı sonsuza uzatmasın). En yeni 2-Muaf günü sayılır. Hafta içinde en son vakitteki elle işaret
+  /// Başlangıç önce sunucudaki kendi kayıtlarından bulunur ([muafStartFrom]; oturum kapanınca ya da telefon
+  /// değişince hafta kaybolmasın), sunucuya ulaşılamazsa telefondaki kayıt kullanılır. En yeni 2-Muaf günü sayılır. Hafta içinde en son vakitteki elle işaret
   /// Kıldı / Kılmadı ise otomatik Muaf yazımı durur (hatırlatmalar yine 7. güne kadar susar); başlangıç gününde
   /// Muaf 2'nin altına inerse hafta biter ve o günden beri otomatik yazılanlar geri alınır.
   static const muafWeekDays = 7;
-  static const _kStart = 'muaf.start', _kAuto = 'muaf.auto';
+
+  /// Muaf haftasının başlangıcı her değiştiğinde (başladı, bitti, geri alındı, sunucudan geldi) artar: ekran
+  /// "bu oturumda otomatik yazıldı" listesini sıfırlar (geri alınıp yeniden başlayan hafta yine yazılsın).
+  static int muafEpoch = 0;
+  static const _kStart = 'muaf.start', _kAuto = 'muaf.auto', _kUndone = 'muaf.undone';
 
   static bool muafDay(Map<String, PrayerStatus> day) =>
       day.values.where((s) => s == PrayerStatus.excused).length >= 2;
@@ -271,14 +275,55 @@ class Notifications {
     return (start: start, undo: false);
   }
 
+  /// Sunucudan başlangıç ararken bakılan gün sayısı (bugün dahil).
+  static const muafScanDays = 15;
+
+  /// Kayıtlardan Muaf haftasının başlangıcı (saf kural): son [muafScanDays] günde en yeni zincir başı.
+  /// 2-Muaf günü, kendinden önceki dolu gün 2-Muaf günü değilse zincir başıdır. Sunucu otomatik / elle
+  /// ayrımını bilmez: zincir içinde elle yeniden başlatılan hafta yalnız o telefonda kalır. Boş ve tek Muaf'lı
+  /// günler atlanır: uygulama açılmadığı için otomatik yazılmamış ya da yarım yazılmış gün haftayı yeniden
+  /// başlatmasın. Otomatik yazılan günler zincire bağlı kaldığı için haftayı uzatmaz. Hafta bittiyse ya da
+  /// yoksa null.
+  static DateTime? muafStartFrom(DateTime today, Map<String, PrayerStatus> Function(String date) dayOf) {
+    final t = DateTime(today.year, today.month, today.day);
+    DateTime? start;
+    var prevMuaf = false; // önceki sayılan gün 2-Muaf günü mü
+    for (var i = muafScanDays - 1; i >= 0; i--) {
+      final d = DateTime(t.year, t.month, t.day - i);
+      final m = dayOf(dateKey(d));
+      final ex = m.values.where((s) => s == PrayerStatus.excused).length;
+      if (ex == 1 || m.values.every((s) => s == PrayerStatus.none)) continue;
+      final md = ex >= 2;
+      if (md && !prevMuaf) start = d;
+      prevMuaf = md;
+    }
+    return inMuafWeek(t, start) ? start : null;
+  }
+
+  /// Sunucudan bulunan başlangıcı telefona yazar: telefonda süren hafta yoksa ya da sunucudaki daha yeniyse.
+  /// Telefondaki daha yeni başlangıç korunur (sunucu otomatik / elle ayrımını bilmez). Bu telefonda geri
+  /// alınan haftanın içindeki başlangıç yazılmaz (geri alınamayan eski günlerdeki otomatik Muaf'lar haftayı
+  /// yeniden başlatmasın). Dönüş: değişti mi.
+  static Future<bool> applyServerStart(DateTime? server, [DateTime? now]) async {
+    if (server == null) return false;
+    final cur = muafStart(now);
+    if (cur != null && !server.isAfter(cur)) return false;
+    if (inMuafWeek(server, DateTime.tryParse(AppSettings.prefs.getString(_kUndone) ?? ''))) return false;
+    await AppSettings.prefs.setString(_kStart, dateKey(server));
+    muafEpoch++;
+    return true;
+  }
+
   /// [muafAfterMark] sonucunu telefona yazar. Dönüş: hafta başladı/bitti mi; geri alındıysa başlangıç günü.
   static Future<({bool changed, String? undoFrom})> onManualMark(
       DateTime day, Map<String, PrayerStatus> before, Map<String, PrayerStatus> after) async {
     final start = muafStart();
     final r = muafAfterMark(start: start, day: day, before: before, after: after);
     if (r.start == start) return (changed: false, undoFrom: null);
+    muafEpoch++;
     if (r.start == null) {
       await AppSettings.prefs.remove(_kStart);
+      if (r.undo) await AppSettings.prefs.setString(_kUndone, dateKey(start!)); // sunucudan geri gelmesin
     } else {
       await AppSettings.prefs.setString(_kStart, dateKey(r.start!));
     }
