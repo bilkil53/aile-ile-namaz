@@ -1,0 +1,32 @@
+Telif Hakkı (c) 2026 Aile İle Namaz geliştiricisi. Tüm hakları saklıdır.
+
+Bu depodaki kaynak kod, veritabanı geçişleri, testler, derleme dosyaları, metinler, tasarım, logo ve
+uygulama adı yalnızca şeffaflık amacıyla görüntülenebilir. Bu depo hiçbir açık kaynak lisansı vermez.
+
+Önceden alınmış yazılı izin olmadan, kısmen ya da tamamen:
+- kullanılamaz, kopyalanamaz, değiştirilemez, birleştirilemez, yayımlanamaz, dağıtılamaz, alt lisanslanamaz
+  ya da satılamaz;
+- bu depoya dayanarak benzer ya da türev bir uygulama, hizmet veya web sitesi yapılamaz;
+- uygulamanın adı, logosu ve görünüşü kullanılamaz.
+
+GitHub'ın kullanım koşulları, depoyu GitHub içinde görüntülemeye ve çatallamaya (fork) izin verir; bu
+lisans bunun ötesinde hiçbir hak vermez. Üçüncü taraf bileşenler (Flutter/Dart paketleri, yazı tipleri ve
+simgeler) kendi lisanslarına; uygulamadaki ayet, hadis ve dini metinler kaynaklarına aittir.
+İzin talepleri için iletişim bilgisi: https://bilkil53.github.io/aile-ile-namaz/privacy.html
+
+-------------------------------------------------------------------------------------------------------
+
+Copyright (c) 2026 the developer of Aile İle Namaz. All rights reserved.
+
+The source code, database migrations, tests, build files, texts, design, logo and app name in this
+repository are made viewable for transparency only. This repository grants no open source license.
+
+Without prior written permission, in whole or in part, you may not:
+- use, copy, modify, merge, publish, distribute, sublicense or sell them;
+- build a similar or derivative app, service or website based on this repository;
+- use the app's name, logo or appearance.
+
+GitHub's Terms of Service allow viewing and forking this repository within GitHub; this license grants
+no right beyond that. Third-party components (Flutter/Dart packages, fonts and icons)
+are subject to their own licenses; verses, hadith and religious texts in the app belong to their sources.
+For permission requests, see the contact details at: https://bilkil53.github.io/aile-ile-namaz/privacy-en.html

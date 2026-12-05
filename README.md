@@ -157,3 +157,11 @@
 ## 🛠️ Teknik bilgi
 
 Mimari, veritabanı, derleme ve geliştirici notları: [`docs/TEKNIK.md`](docs/TEKNIK.md).
+
+---
+
+## ⚖️ Lisans
+
+Tüm hakları saklıdır. Kod ve içerik yalnızca şeffaflık için görüntülenebilir; yazılı izin olmadan kullanılamaz, kopyalanamaz, dağıtılamaz ve benzer bir uygulama yapımında kullanılamaz. Ayrıntı: [`LICENSE`](LICENSE) · [Kullanım koşulları, madde 9](https://bilkil53.github.io/aile-ile-namaz/kullanim-kosullari.html).
+
+*All rights reserved. The code and content are viewable for transparency only; see [`LICENSE`](LICENSE).*
