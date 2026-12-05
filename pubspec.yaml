@@ -30,7 +30,7 @@ dependencies:
   intl: any # flutter_localizations sabit bir intl sürümü ister
   flutter_localizations:
     sdk: flutter
-  flutter_map: ^8.3.2
+  flutter_map: ^8.4.0
   latlong2: ^0.10.1
 
 dev_dependencies:
