@@ -105,9 +105,10 @@ class KarneBadges {
     return (vakit: vakit, friday: friday);
   }
 
-  /// Yeniden Başlangıç: en az 3 gün hiç vakit kılınmadan geçen aradan sonraki ilk tam gün (en sonuncusu).
-  /// Daha önce en az bir tam gün olmalı (yeni kullanıcının ilk günü dönüş sayılmaz). Yalnız Muaf
-  /// işaretli günler aradan sayılmaz, arayı da bölmez.
+  /// Yeniden Başlangıç: art arda en az 2 "Kılmadı günü"nden (hiç Kıldı yok, en az bir Kılmadı) sonraki ilk tam
+  /// gün (en sonuncusu). Boş (işaretsiz) ve yalnız Muaf'lı günler arayı ne sayar ne böler: Muaf haftası ya da
+  /// uygulamanın açılmadığı günler dönüş sayılmaz (kullanıcı kararı, 6 Ara 2026). Daha önce en az bir tam gün
+  /// olmalı (yeni kullanıcının ilk günü dönüş sayılmaz).
   DateTime? _lastReturn() {
     final days = data.keys.map(DateTime.tryParse).whereType<DateTime>().toList()..sort();
     if (days.isEmpty) return null;
@@ -116,8 +117,7 @@ class KarneBadges {
     for (var d = days.first; !d.isAfter(today); d = DateTime(d.year, d.month, d.day + 1)) {
       final m = data[_f.format(d)] ?? const {};
       final prayed = prayerKeys.any((k) => m[k] == PrayerStatus.prayed);
-      final onlyExcused = !prayed && m.values.any((s) => s == PrayerStatus.excused) &&
-          m.values.every((s) => s == PrayerStatus.excused || s == PrayerStatus.none);
+      final missed = !prayed && m.values.any((s) => s == PrayerStatus.missed);
       if (fullDay(d)) {
         if (broken) last = d;
         hadFull = true;
@@ -125,9 +125,9 @@ class KarneBadges {
         gap = 0;
       } else if (prayed) {
         gap = 0;
-      } else if (!onlyExcused) {
+      } else if (missed) {
         gap++;
-        if (gap >= 3 && hadFull) broken = true;
+        if (gap >= 2 && hadFull) broken = true;
       }
     }
     return last;
@@ -227,7 +227,7 @@ class KarneBadges {
       if (!female)
         KarneBadge('friday', '🕌', t('Cuma', 'Friday Prayer'), t('Kılınan Cuma namazı: 4 / 12 / 52', 'Friday prayers performed: 4 / 12 / 52'), n.friday, 4,
             tiers: const [4, 12, 52]),
-      KarneBadge('comeback', '🌱', t('Yeniden Başlangıç', 'Fresh Start'), t('Ara verdikten sonraki ilk tam gün; her dönüşte hoş geldin', 'The first full day after a break; welcomed every time you return'),
+      KarneBadge('comeback', '🌱', t('Yeniden Başlangıç', 'Fresh Start'), t('Art arda 2 gün Kılmadı işaretinden sonraki ilk tam gün; her dönüşte hoş geldin', 'The first full day after marking Missed on 2 days in a row; welcomed every time you return'),
           back == null ? 0 : 1, 1, period: back == null ? null : _f.format(back)),
     ]);
     return out;

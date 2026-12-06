@@ -67,10 +67,12 @@ void main() {
     expect(b(KarneBadges(data, now: sun).all(), 'friday').value, 3);
   });
 
-  test('Yeniden Başlangıç: 3 gün aradan sonraki ilk tam gün, her dönüş ayrı', () {
+  test('Yeniden Başlangıç: art arda 2 Kılmadı gününden sonraki ilk tam gün', () {
     final d = <String, Map<String, PrayerStatus>>{
       k(DateTime(2026, 12, 1)): all(PrayerStatus.prayed),
-      // 2–4 Aralık boş (ara), 5 Aralık yarım gün, 6 Aralık tam gün = dönüş
+      // 2–3 Aralık Kılmadı (ara), 4 Aralık boş (sayılmaz), 5 Aralık yarım gün, 6 Aralık tam gün = dönüş
+      k(DateTime(2026, 12, 2)): all(PrayerStatus.missed),
+      k(DateTime(2026, 12, 3)): {'fajr': PrayerStatus.missed},
       k(DateTime(2026, 12, 5)): {'fajr': PrayerStatus.prayed},
       k(DateTime(2026, 12, 6)): all(PrayerStatus.prayed),
     };
@@ -81,13 +83,47 @@ void main() {
     expect(b(KarneBadges({k(sun): all(PrayerStatus.prayed)}, now: sun).all(), 'comeback').earned, isFalse);
   });
 
-  test('Yalnız Muaf günler ara sayılmaz', () {
+  test('Yeniden Başlangıç: boş günler ve tek Kılmadı günü ara sayılmaz; araya boş gün girmesi bölmez', () {
+    Map<String, Map<String, PrayerStatus>> around(Map<String, Map<String, PrayerStatus>> mid) => {
+          k(DateTime(2026, 12, 1)): all(PrayerStatus.prayed),
+          ...mid,
+          k(DateTime(2026, 12, 8)): all(PrayerStatus.prayed),
+        };
+    // 2–7 Aralık boş: uygulama açılmadı, dönüş değil
+    expect(b(KarneBadges(around({}), now: sun).all(), 'comeback').earned, isFalse);
+    // Tek Kılmadı günü yetmez
+    expect(b(KarneBadges(around({k(DateTime(2026, 12, 3)): all(PrayerStatus.missed)}), now: sun).all(), 'comeback').earned, isFalse);
+    // Kılmadı, boş, Kılmadı: art arda sayılır
+    expect(
+        b(KarneBadges(around({k(DateTime(2026, 12, 3)): all(PrayerStatus.missed), k(DateTime(2026, 12, 5)): all(PrayerStatus.missed)}), now: sun).all(),
+                'comeback')
+            .earned,
+        isTrue);
+    // Araya Kıldı girerse ara sıfırlanır
+    expect(
+        b(KarneBadges(around({
+                  k(DateTime(2026, 12, 3)): all(PrayerStatus.missed),
+                  k(DateTime(2026, 12, 4)): {'fajr': PrayerStatus.prayed},
+                  k(DateTime(2026, 12, 5)): all(PrayerStatus.missed),
+                }), now: sun).all(),
+                'comeback')
+            .earned,
+        isFalse);
+  });
+
+  test('Yalnız Muaf günler ara sayılmaz; Muaf + Kılmadı günü sayılır', () {
     final d = <String, Map<String, PrayerStatus>>{
       k(DateTime(2026, 12, 1)): all(PrayerStatus.prayed),
       for (var i = 2; i <= 6; i++) k(DateTime(2026, 12, i)): all(PrayerStatus.excused),
       k(DateTime(2026, 12, 7)): all(PrayerStatus.prayed),
     };
     expect(b(KarneBadges(d, now: sun).all(), 'comeback').earned, isFalse);
+    final mixed = {
+      ...d,
+      k(DateTime(2026, 12, 3)): {'fajr': PrayerStatus.excused, 'dhuhr': PrayerStatus.missed},
+      k(DateTime(2026, 12, 4)): {'fajr': PrayerStatus.missed},
+    };
+    expect(b(KarneBadges(mixed, now: sun).all(), 'comeback').earned, isTrue);
   });
 
   test('Kandil yalnız kendi haftasında görünür', () {

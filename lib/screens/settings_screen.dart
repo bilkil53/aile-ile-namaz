@@ -143,7 +143,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             onPressed: () async {
               await Clipboard.setData(ClipboardData(text: detail));
               if (ctx.mounted) Navigator.pop(ctx, false);
-              _toast(t('Hata ayrıntısı kopyalandı. Geliştiriciye gönderebilirsin.', 'Error details copied. You can send them to the developer.'));
+              _toast(t('Hata ayrıntısı kopyalandı. İstersen gönderebilirsin.', 'Error details copied. You can send them if you like.'));
             },
             child: Text(t('Kopyala', 'Copy')),
           ),

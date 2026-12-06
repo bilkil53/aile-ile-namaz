@@ -140,9 +140,9 @@ class CrashReport {
     }
     return t(
         'Uygulamanın kodunda bir hata oluştu. Uygulama çalışmaya devam ediyor; '
-            'aynı sorun tekrarlarsa geliştiriciye bildirmen düzeltmemize yardımcı olur.',
+            'aynı sorun tekrarlarsa bize bildirmen düzeltmemize yardımcı olur.',
         'An error occurred in the app code. The app keeps running; '
-            'if the same problem happens again, reporting it to the developer helps us fix it.');
+            'if the same problem happens again, reporting it to us helps us fix it.');
   }
 
   static void _show({
@@ -175,9 +175,9 @@ class CrashReport {
             Text(reason),
             const SizedBox(height: 10),
             Text(
-                t('Hiçbir bilgi otomatik gönderilmedi. İstersen hata raporunu geliştiriciye gönderebilirsin; '
+                t('Hiçbir bilgi otomatik gönderilmedi. İstersen hata raporunu gönderebilirsin; '
                         'adın, e-postan ve kayıtların raporda yer almaz.',
-                    'Nothing was sent automatically. If you like, you can send the error report to the developer; '
+                    'Nothing was sent automatically. If you like, you can send the error report; '
                         'your name, email and records are not included.'),
                 style: const TextStyle(fontSize: 12, color: Colors.black54)),
           ]),
