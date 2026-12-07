@@ -40,13 +40,14 @@ Ailece namaz takibi: vakitler, aile havuzu, kaza takibi, karne ve hatırlatmalar
 Aile İle Namaz, namazlarınızı ailenizle birlikte takip etmeniz için hazırlandı.
 
 • Diyanet uyumlu namaz vakitleri ve vakit hatırlatmaları
-• Aile Havuzu: en fazla 5 kişilik ailenizle kim hangi vakti kıldı, birlikte görün; birbirinize dua gönderin
+• Aile Havuzu: ailenizle kim hangi vakti kıldı, birlikte görün; birbirinize dua gönderin
 • Kaza namazı takibi: borcunuzu kaydedin, kıldıkça düşün
 • Karne: seri, aylık takvim, istatistikler ve manevi rozetler
 • Mübarek gün ve gece hatırlatmaları, Cuma hatırlatması
-• Reklamsız ve sade; Türkçe ve İngilizce
+• Sade; Türkçe ve İngilizce. Reklam sınırlıdır (Pro'da günde en çok 1); İslami ilkelere uygun olmayan reklam kategorileri engellenir
 
-👨‍👩‍👧 Aile Pro'su: Aile Reisinin Pro alması yeterli; aile havuzundaki herkes (en fazla 5 kişi) Pro olur. Her yeni kullanıcıya 7 gün ücretsiz deneme.
+👨‍👩‍👧 Aile Pro'su: Aile Reisinin Pro alması yeterli; paketteki herkes Pro olur (Aile 3 kişi, Geniş Aile 5 kişiye kadar, daha kalabalık aile ek kişiyle). Tek kişi için Bireysel paket de var.
+Ücretsiz kullanım: ilk 15 gün her şey açık ve reklamsız; sonraki 30 gün her şey açık, günde 2 reklam. Sonra Pro alınmazsa yalnız Bugün sekmesi açık kalır, namaz bildirimleri dahil bildirimler kapanır, günde 3 reklam gösterilir.
 Fiyat: Aile (3 kişi) 1 ay 53 ₺ · 3 ay 153 ₺ · 12 ay 453 ₺; Geniş Aile (5 kişiye kadar) 73,53 ₺ · 203,53 ₺ · 553 ₺; Bireysel 26,53 ₺ · 73,53 ₺ · 253 ₺; 6. kişiden sonra ek kişi 13,53 ₺ · 33,53 ₺ · 103,53 ₺ (Google Play üzerinden, otomatik yenilenir; Google Play aboneliklerinden istediğiniz zaman iptal edebilirsiniz).
 
 ℹ️ Hizmet notu: Aile havuzu, aile bildirimleri, bulut yedekleme ve Pro gibi internet gerektiren özellikler, uygulamanın sunucu altyapısı (Supabase, Google Firebase) çalıştığı sürece kullanılabilir. Bakım veya altyapı kesintilerinde bu özellikler geçici olarak çalışmayabilir. Namaz vakitleri ve telefona kaydedilen işaretler internetsiz de çalışır; bağlantı gelince otomatik eşitlenir.
