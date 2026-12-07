@@ -46,9 +46,9 @@ Aile İle Namaz, namazlarınızı ailenizle birlikte takip etmeniz için hazırl
 • Mübarek gün ve gece hatırlatmaları, Cuma hatırlatması
 • Sade; Türkçe ve İngilizce. Reklam sınırlıdır (Pro'da günde en çok 1); İslami ilkelere uygun olmayan reklam kategorileri engellenir
 
-👨‍👩‍👧 Aile Pro'su: Aile Reisinin Pro alması yeterli; paketteki herkes Pro olur (Aile 3 kişi; ek kişiyle 6 kişiye kadar). Tek kişi için Bireysel paket de var.
+👨‍👩‍👧 Aile Pro'su: Aile Reisinin Pro alması yeterli; paketteki herkes Pro olur (Aile 3 kişi; ek kişiyle 10 kişiye kadar). Tek kişi için Bireysel paket de var.
 Ücretsiz kullanım: ilk 7 gün her şey açık ve reklamsız; sonraki 9 gün her şey açık, günde 3 reklam. Sonra Pro alınmazsa yalnız Bugün sekmesi açık kalır, namaz bildirimleri dahil bildirimler kapanır, günde 3 reklam gösterilir.
-Fiyat: Bireysel 3 ay 73,53 ₺ · 12 ay 253 ₺; Aile (3 kişi) 3 ay 153 ₺ · 12 ay 453 ₺; 6 kişiye kadar her ek kişi 3 ay 51 ₺ · 12 ay 151 ₺ (Google Play üzerinden, otomatik yenilenir; Google Play aboneliklerinden istediğiniz zaman iptal edebilirsiniz).
+Fiyat: Bireysel 3 ay 73,53 ₺ · 12 ay 253 ₺; Aile (3 kişi) 3 ay 153 ₺ · 12 ay 453 ₺; 10 kişiye kadar her ek kişi 3 ay 51 ₺ · 12 ay 151 ₺ (Google Play üzerinden, otomatik yenilenir; Google Play aboneliklerinden istediğiniz zaman iptal edebilirsiniz).
 
 ℹ️ Hizmet notu: Aile havuzu, aile bildirimleri, bulut yedekleme ve Pro gibi internet gerektiren özellikler, uygulamanın sunucu altyapısı (Supabase, Google Firebase) çalıştığı sürece kullanılabilir. Bakım veya altyapı kesintilerinde bu özellikler geçici olarak çalışmayabilir. Namaz vakitleri ve telefona kaydedilen işaretler internetsiz de çalışır; bağlantı gelince otomatik eşitlenir.
 
