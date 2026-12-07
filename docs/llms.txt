@@ -19,7 +19,8 @@
 
 ## Gizlilik
 - Giriş Google hesabıyla. Namaz, kaza ve dua kayıtları özel nitelikli kişisel veri sayıldığı için açık rıza alınır.
-- Veriler AB'de (Almanya, Frankfurt) saklanır, satılmaz, reklam için kullanılmaz. Konum yaklaşık 1 km'ye yuvarlanır ve saklanmaz.
+- Veriler AB'de (Almanya, Frankfurt) saklanır ve satılmaz; kayıtlar reklam için kullanılmaz, reklamcılarla paylaşılmaz. Konum yaklaşık 1 km'ye yuvarlanır ve saklanmaz.
+- Reklam: siteden indirilen sürümde yok. Google Play sürümü yayınlandığında ilk 7 gün yok, sonra ücretsizde günde en çok 3, Pro'da en çok 1 tam ekran reklam; kişiselleştirilmez; 15 yaş altı işaretli üyede ve gezinti modunda yok; İslami ilkelere uygun olmayan kategoriler engellenir.
 - Web sitesi çerez kullanmaz.
 
 ## Sayfalar
@@ -35,4 +36,4 @@
 - [Account deletion (English)](https://bilkil53.github.io/aile-ile-namaz/delete-account-en.html)
 
 ## In English
-Aile İle Namaz is a free Android app for tracking the 5 daily prayers together as a family (Turkish and English). Prayer times by the Diyanet method, a family circle of up to 5 people, kaza (missed prayer) tracking, a report card with badges, and a qibla compass. Individual use is free; Family Pro is optional. Data is stored in the EU (Frankfurt) and not sold. The website uses no cookies.
+Aile İle Namaz is a free Android app for tracking the 5 daily prayers together as a family (Turkish and English). Prayer times by the Diyanet method, a family circle of up to 5 people, kaza (missed prayer) tracking, a report card with badges, and a qibla compass. Individual use is free; Family Pro is optional. Data is stored in the EU (Frankfurt) and not sold; records are not used for advertising or shared with advertisers. The version from this site has no ads; once the Google Play version is released, it shows no ads for the first 7 days, then at most 3 full-screen ads a day on the free plan and at most 1 with Pro (never personalised; none for members marked under 15 or in browse mode). The website uses no cookies.
