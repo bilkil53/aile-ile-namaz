@@ -47,7 +47,7 @@ Aile İle Namaz, namazlarınızı ailenizle birlikte takip etmeniz için hazırl
 • Reklamsız ve sade; Türkçe ve İngilizce
 
 👨‍👩‍👧 Aile Pro'su: Aile Reisinin Pro alması yeterli; aile havuzundaki herkes (en fazla 5 kişi) Pro olur. Her yeni kullanıcıya 7 gün ücretsiz deneme.
-Fiyat: aylık 153 ₺ · yıllık 1.553 ₺ (Google Play üzerinden, otomatik yenilenir; Google Play aboneliklerinden istediğiniz zaman iptal edebilirsiniz).
+Fiyat: Aile (3 kişi) 1 ay 53 ₺ · 3 ay 153 ₺ · 12 ay 453 ₺; Geniş Aile (5 kişiye kadar) 73,53 ₺ · 203,53 ₺ · 553 ₺; Bireysel 26,53 ₺ · 73,53 ₺ · 253 ₺; 6. kişiden sonra ek kişi 13,53 ₺ · 33,53 ₺ · 103,53 ₺ (Google Play üzerinden, otomatik yenilenir; Google Play aboneliklerinden istediğiniz zaman iptal edebilirsiniz).
 
 ℹ️ Hizmet notu: Aile havuzu, aile bildirimleri, bulut yedekleme ve Pro gibi internet gerektiren özellikler, uygulamanın sunucu altyapısı (Supabase, Google Firebase) çalıştığı sürece kullanılabilir. Bakım veya altyapı kesintilerinde bu özellikler geçici olarak çalışmayabilir. Namaz vakitleri ve telefona kaydedilen işaretler internetsiz de çalışır; bağlantı gelince otomatik eşitlenir.
 

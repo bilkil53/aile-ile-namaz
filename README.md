@@ -103,7 +103,7 @@
 * **Sunucuda Pro kilidi (`private.flags` → `pro_enforced`, açık):** Pro ya da denemede olmayan kişinin aile olayları (kıldı, kılamadı, kaza, dua, hepsi kılındı) aileye iletilmez; bu kişilere aile bildirimi gönderilmez (`push_allowed_recipients`). Eski ya da değiştirilmiş uygulamayla aşılamaz.
 * **Aile Pro'su:** Pro'yu yalnızca **Aile Reisi** alır; reis Pro olunca havuzdaki herkes (en fazla 5 kişi) otomatik Pro olur. Ayrılan / çıkarılan üyenin aile Pro'su biter.
 * **Aile Reisine ilet:** Reis olmayanlarda "Pro'ya geç" yerine "📩 Aile Reisine ilet" (günde 1). Reis bildirim ve istek kartı görür; **Reddet** ya da **Pro'ya geç**.
-* **Ödeme:** kod girme yok. Pro yalnızca ödemeyle alınır: öncelik **hat faturasına yansıtma** (Google Play operatör faturalandırması), sonra **kart**. Ödeme uygulamanın Google Play sürümüyle açılacak. Fiyat (plan): aylık 153 ₺ · yıllık 1.553 ₺.
+* **Ödeme:** kod girme yok. Pro yalnızca ödemeyle alınır: öncelik **hat faturasına yansıtma** (Google Play operatör faturalandırması), sonra **kart**. Ödeme uygulamanın Google Play sürümüyle açılacak. Fiyat (plan): Aile (3 kişi) 1 ay 53 ₺ · 3 ay 153 ₺ · 12 ay 453 ₺; Geniş Aile (5 kişiye kadar) 73,53 ₺ · 203,53 ₺ · 553 ₺; Bireysel 26,53 ₺ · 73,53 ₺ · 253 ₺; 6. kişiden sonra ek kişi 13,53 ₺ · 33,53 ₺ · 103,53 ₺.
 * **Pro'ya geçişte** eski bildirimler topluca gelmez (FCM TTL 1 saat).
 * **🧪 Test Paneli** (yalnızca test derlemesi ve test listesindeki hesaplar): başlıkta durum etiketi; Ayarlar'da denemeyi baştan başlat / bitir, Pro yap / kaldır. Sunucuda `test_restart_trial`, `test_remove_pro`, `expire_pro_test`, `redeem_pro_code` — Play'e çıkmadan önce kaldırılacak.
 
