@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:intl/intl.dart' show DateFormat;
-import 'package:package_info_plus/package_info_plus.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'all_prayed.dart';
@@ -470,19 +469,6 @@ class Repo {
   /// Gönderim sürerken gelen istek kaybolmasın: mevcut tur bitince bir tur daha çalışır
   /// (aksi halde 20 sn'lik zamanlayıcı tam o sırada dolarsa kayıt bir sonraki açılışa kadar beklerdi).
   static bool _again = false;
-
-  /// Yönetim ekranı için hesabın açtığı uygulama sürümü sunucuya yazılır (geçiş 56; zamanı sunucu koyar).
-  /// Açılışı bekletmez; hata olursa sessizce geçer (hata raporu üretmez).
-  static Future<void> reportAppVersion() async {
-    if (isGuest) return;
-    try {
-      final i = await PackageInfo.fromPlatform();
-      await supa.rpc('report_app_version', params: {
-        'p_version': i.version,
-        'p_build': (int.tryParse(i.buildNumber) ?? 0) % 1000,
-      }).timeout(const Duration(seconds: 10));
-    } catch (_) {}
-  }
 
   static Future<void> syncNow() async {
     if (_stopSync) return;

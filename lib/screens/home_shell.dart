@@ -85,7 +85,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       if (!isGuest) {
         unawaited(_consentCheck());
         unawaited(Pro.init().then((_) => Pro.loadRequests()));
-        unawaited(Repo.reportAppVersion()); // yönetim ekranında sürüm görünür
         if (LocalStore.guestMode) await LocalStore.setGuestMode(false);
         // Ağ işlerini arka planda başlat (internet yavaş/yoksa ekranı bekletmez)
         unawaited(() async {

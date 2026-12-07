@@ -437,31 +437,12 @@ begin
     skipped := skipped || 'yonetim_ve_play_duruyor(65 yok); ';
   else passed := passed + 1; end if;
 
-  -- 8c) Uygulama sürümü (56): misafir yazamaz, bozuk değer reddedilir, kişi yalnız kendi satırını yazar,
-  --     sütunlar istemciden okunamaz (aile üyesi son açılışı göremez). 56 uygulanmadıysa atlanır.
-  if to_regprocedure('public.report_app_version(text,integer)') is null then
-    skipped := skipped || 'surum_bilgisi(56 yok); ';
-  else
-    set local role anon;
-    begin perform public.report_app_version('1.28', 28); fails := fails || 'anon_surum_yazabiliyor; ';
-    exception when insufficient_privilege then passed := passed + 1; end;
-    reset role;
-    perform set_config('request.jwt.claims', json_build_object('sub', u, 'role', 'authenticated')::text, true);
-    set local role authenticated;
-    begin perform public.report_app_version('1.28; drop', 28); fails := fails || 'bozuk_surum_kabul; ';
-    exception when others then if sqlerrm = 'gecersiz_surum' then passed := passed + 1;
-      else fails := fails || 'bozuk_surum_hata(' || sqlerrm || '); '; end if; end;
-    begin perform public.report_app_version('1.28', 28); passed := passed + 1;
-    exception when others then fails := fails || 'surum_yazilamadi(' || sqlerrm || '); '; end;
-    begin perform app_version from public.profiles where id = u; fails := fails || 'surum_sutunu_okunuyor; ';
-    exception when insufficient_privilege then passed := passed + 1; end;
-    begin update public.profiles set app_seen_at = now() where id = u; fails := fails || 'son_acilis_yazilabiliyor; ';
-    exception when insufficient_privilege then passed := passed + 1; end;
-    reset role;
-    if (select app_version from public.profiles where id = u) = '1.28 (28)'
-       and (select count(*) from public.profiles where app_seen_at = now()) = 1 then passed := passed + 1;
-    else fails := fails || 'surum_yalniz_kendi_satiri_degil; '; end if;
-  end if;
+  -- 8c) Sürüm / son açılış kaydı ve pro_plan sütunu kaldırıldı (66). 66 uygulanmadıysa atlanır.
+  if to_regprocedure('public.report_app_version(text,integer)') is not null
+     or exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'profiles'
+                 and column_name in ('app_version', 'app_seen_at', 'pro_plan')) then
+    skipped := skipped || 'surum_kaydi_ve_pro_plan_duruyor(66 yok); ';
+  else passed := passed + 1; end if;
 
   -- 8b) Çocuk haftalık karnesi (58): misafir çağıramaz; yalnız ebeveyn (reis/eşi) görür; hediye işareti
   -- ortak. Geçiş 58 uygulanmamış sunucuda atlanır.
