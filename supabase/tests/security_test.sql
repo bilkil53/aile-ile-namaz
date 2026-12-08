@@ -444,7 +444,7 @@ begin
     skipped := skipped || 'surum_kaydi_ve_pro_plan_duruyor(66 yok); ';
   else passed := passed + 1; end if;
 
-  -- 8b) Çocuk haftalık karnesi (58): misafir çağıramaz; yalnız ebeveyn (reis/eşi) görür; hediye işareti
+  -- 8d) Çocuk haftalık karnesi (58): misafir çağıramaz; yalnız ebeveyn (reis/eşi) görür; hediye işareti
   -- ortak. Geçiş 58 uygulanmamış sunucuda atlanır.
   declare
     ow uuid; c uuid; st int; gv boolean;
