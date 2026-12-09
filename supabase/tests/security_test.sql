@@ -7,7 +7,7 @@
 -- Gereken: en az bir havuz üyesi (pool_members). Erkek üye yoksa o test atlanır.
 do $$
 declare
-  u uuid; p uuid; male uuid; fem uuid;
+  u uuid; p uuid; male uuid; fem uuid; o uuid;
   fails text := ''; passed int := 0; skipped text := ''; uyari text := ''; rv int;
   n int; kisitli boolean;
 begin
@@ -510,6 +510,42 @@ begin
     skipped := skipped || 'cocuk_karnesi(gecis 58 yok); ';
   end;
 
+  -- 8e) Muaf haftası kaydı (67): kişi kendi satırını yazar ve okur; aile üyesi ve misafir okuyamaz, değiştiremez
+  begin
+    select m2.user_id into o from public.pool_members m2 where m2.pool_id = p and m2.user_id <> u limit 1;
+    perform set_config('request.jwt.claims', json_build_object('sub', u, 'role', 'authenticated')::text, true);
+    set local role authenticated;
+    insert into public.muaf_week(user_id, start_date, pre_marked) values (u, (now() at time zone 'Europe/Istanbul')::date, 'fajr')
+      on conflict (user_id) do update set start_date = excluded.start_date, broken_on = null, pre_marked = excluded.pre_marked;
+    select count(*) into n from public.muaf_week where user_id = u and pre_marked = 'fajr';
+    if n = 1 then passed := passed + 1; else fails := fails || 'muaf_haftasi_kendi_satiri_okunamadi; '; end if;
+    begin insert into public.muaf_week(user_id, start_date) values (o, current_date);
+      fails := fails || 'muaf_haftasi_baskasi_adina_yazildi; ';
+    exception when insufficient_privilege then passed := passed + 1; end;
+    begin update public.muaf_week set user_id = o where user_id = u;
+      fails := fails || 'muaf_haftasi_sahibi_degistirildi; ';
+    exception when insufficient_privilege then passed := passed + 1; end;
+    begin delete from public.muaf_week where user_id = u;
+      fails := fails || 'muaf_haftasi_silinebiliyor; ';
+    exception when insufficient_privilege then passed := passed + 1; end;
+    reset role;
+    perform set_config('request.jwt.claims', json_build_object('sub', o, 'role', 'authenticated')::text, true);
+    set local role authenticated;
+    select count(*) into n from public.muaf_week where user_id = u;
+    if n = 0 then passed := passed + 1; else fails := fails || 'muaf_haftasi_aile_okuyor; '; end if;
+    update public.muaf_week set broken_on = current_date where user_id = u;
+    get diagnostics n = row_count;
+    if n = 0 then passed := passed + 1; else fails := fails || 'muaf_haftasi_aile_degistiriyor; '; end if;
+    reset role;
+    set local role anon;
+    begin perform 1 from public.muaf_week limit 1; fails := fails || 'muaf_haftasi_misafire_acik; ';
+    exception when insufficient_privilege then passed := passed + 1; end;
+    reset role;
+  exception when undefined_table then
+    reset role;
+    skipped := skipped || 'muaf_haftasi(gecis 67 yok); ';
+  end;
+
   -- 9) Kaza kaydı olan hesap silinebilir (özet tetikleyicisi silmeyi bozmaz); en sonda, geri alınır
   insert into public.kaza_prayers(user_id, prayer_type, owed_count, completed_count) values (u, 'ASR', 2, 1)
     on conflict (user_id, prayer_type) do update set owed_count = excluded.owed_count + 1;
@@ -520,6 +556,11 @@ begin
     reset role;
     if exists (select 1 from public.profiles where id = u) or exists (select 1 from public.kaza_summary where user_id = u)
     then fails := fails || 'hesap_silme_veri_kaldi; '; else passed := passed + 1; end if;
+    -- Muaf haftası satırı da hesapla birlikte silinir (67; tablo yoksa bakılmaz)
+    if to_regclass('public.muaf_week') is not null then
+      execute 'select count(*) from public.muaf_week where user_id = $1' into n using u;
+      if n = 0 then passed := passed + 1; else fails := fails || 'hesap_silme_muaf_haftasi_kaldi; '; end if;
+    end if;
   exception when others then
     reset role;
     fails := fails || 'kazali_hesap_silinemiyor(' || sqlstate || '); ';
