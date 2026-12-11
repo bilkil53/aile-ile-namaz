@@ -15,7 +15,7 @@ import 'log.dart';
 import 'models.dart';
 import 'settings.dart';
 
-/// Vakit hatırlatmaları ve günlük ayet/hadis bildirimi (cihaz içinde zamanlanır,
+/// Vakit hatırlatmaları ve mübarek gün bildirimleri (cihaz içinde zamanlanır,
 /// sunucuya hiçbir şey gönderilmez).
 class Notifications {
   static final _plugin = FlutterLocalNotificationsPlugin();
@@ -32,8 +32,8 @@ class Notifications {
 
   static AndroidNotificationDetails get _contentChannel => AndroidNotificationDetails(
     'gunluk_icerik',
-    t('Günün ayeti ve hadisi', 'Verse and hadith of the day'),
-    channelDescription: t('Her gün öğlen bir ayet, hadis veya dua', 'A verse, hadith or dua every day at noon'),
+    t('Mübarek günler', 'Blessed days'),
+    channelDescription: t('Mübarek günlerden bir gün önce hatırlatma', 'A reminder the day before blessed days'),
     importance: Importance.defaultImportance,
   );
 
@@ -200,8 +200,9 @@ class Notifications {
 
   static bool _exact = false;
 
-  /// Bu sınıfın kurduğu hatırlatma kimlikleri: 1–99 vakit, 100–199 günün içeriği, 200–249 "kıldın mı?",
-  /// 300–399 mübarek gün. Yeniden kurarken yalnızca bunlar iptal edilir (başka bildirimlere dokunulmaz).
+  /// Bu sınıfın kurduğu hatırlatma kimlikleri: 1–99 vakit, 200–249 "kıldın mı?",
+  /// 300–399 mübarek gün. 100–199 kaldırılan 12:00 "günün ayeti" bildirimiydi (11 Ara 2026); eski
+  /// sürümden kurulu kalanlar iptal edilsin diye aralıkta tutulur. Yeniden kurarken yalnızca bunlar iptal edilir (başka bildirimlere dokunulmaz).
   static bool isManagedId(int id) => (id >= 1 && id <= 249) || (id >= 300 && id <= 399);
 
   /// Vakit girişinden bu kadar dakika sonra "kıldın mı?" bildirimi gider.
@@ -220,7 +221,7 @@ class Notifications {
           'If you have prayed, mark it as prayed, may Allah accept it. If not yet, there is still time. Come, let us pray. 🌿');
 
   /// Muaf haftası: kullanıcı bir günde en az 2 vakti kendisi Muaf işaretlerse o gün ve sonraki 7 gün
-  /// "N dakika kaldı" ve "kıldın mı?" bildirimleri kurulmaz; aile, günün ayeti ve mübarek gün bildirimleri sürer.
+  /// "N dakika kaldı" ve "kıldın mı?" bildirimleri kurulmaz; aile ve mübarek gün bildirimleri sürer.
   /// Başlangıç önce sunucudaki kendi kayıtlarından bulunur ([muafStartFrom]; oturum kapanınca ya da telefon
   /// değişince hafta kaybolmasın), sunucuya ulaşılamazsa telefondaki kayıt kullanılır. En yeni 2-Muaf günü sayılır. Hafta içinde en son vakitteki elle işaret
   /// Kıldı / Kılmadı ise otomatik Muaf yazımı durur (hatırlatmalar yine 7. güne kadar susar); başlangıç gününde
@@ -417,7 +418,7 @@ class Notifications {
   static Future<void> _rescheduleNow() async {
     final plan = <(int, String, String, DateTime, AndroidNotificationDetails)>[];
     if (Pro.isDemo) {
-      // demo: vakit/günün ayeti/mübarek gün hatırlatmaları kurulmaz; eskiden kalan varsa kaldırılır
+      // demo: vakit/mübarek gün hatırlatmaları kurulmaz; eskiden kalan varsa kaldırılır
       await _apply(plan);
       return;
     }
@@ -480,13 +481,6 @@ class Notifications {
               ));
             }
             id++;
-          }
-        }
-        if (AppSettings.dailyContent) {
-          final at = DateTime(day.year, day.month, day.day, 12);
-          if (at.isAfter(now)) {
-            final q = dailyQuotes(day)[d % 2]; // ayet / hadis dönüşümlü
-            plan.add((100 + d, q.title, q.text, at, _contentChannel));
           }
         }
       }

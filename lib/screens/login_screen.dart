@@ -200,7 +200,7 @@ class _WelcomeDialogState extends State<WelcomeDialog> {
             bg: Color(0xFFF3E8FF),
             fg: Color(0xFF7E22CE),
             title: t('Karne (İstatistik & Motivasyon)', 'Report Card (Stats & Motivation)'),
-            text: t('Haftalık başarı oranınız, manevi rozetler ve günün hadisi.', 'Your weekly success rate, spiritual badges and the hadith of the day.'),
+            text: t('Haftalık başarı oranınız ve manevi rozetler.', 'Your weekly success rate and spiritual badges.'),
           ),
           const SizedBox(height: 8),
           // KVKK: aydınlatma beyanı ve açık rıza AYRI kutular; ikisi de işaretlenmeden giriş yapılamaz

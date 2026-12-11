@@ -42,7 +42,6 @@
 * **SIRADAKİ VAKİT** kartı: geri sayım ve günün 6 vakti (İmsak, Güneş, Öğle/Cuma, İkindi, Akşam, Yatsı).
 * **5 vakit kartı** (ince çizgili simgeler): dokundukça **Kıldı → Kılmadı → Muaf → Bekliyor**. Muaf yalnızca kadın ve kız simgeli kişilerde görünür; sunucu da reisin erkek olarak belirlediği kişinin Muaf kaydını kabul etmez (boş olarak yazılır). İnternet yokken telefonda saklı son bilinen cinsiyete bakılır, bilinmiyorsa Muaf gizlenir. Aileye bildirim 15 sn, buluta kayıt 20 sn sonra gider; internet yoksa telefonda bekler, bağlantı gelince kendiliğinden gönderilir. Vakti girmemiş namaz ve vakitler yüklenmeden kartlar 🔒 kilitlidir.
 * **← Dün / Bugün** geçişi: unutulan dünkü vakitler işaretlenebilir.
-* **Günün Ayeti / Hadisi** (Arapça metin + Diyanet meali).
 * **🎉 Bayram kartı:** Ramazan ve Kurban bayramı günlerinde ekranın en üstünde: "Bayramınız mübarek olsun", bayramın kaçıncı günü olduğu, bayramın anlamı, **Bayramlaş** (paylaşım penceresi) ve **Aileye gönder**.
 * **🕯️ Kandil / mübarek gün kartı:** O gün sade bir kartla ("Bu akşam Miraç Kandili") ve kısa açıklamayla görünür; **Tebrik et** (WhatsApp vb. paylaşım) ve **Aileye gönder** (onay sorulur). Başka günlerde bu kartlar görünmez.
 * **🧭 Kıble Pusulası:** İnternet gerektirmez; ivme + manyetik sensörle Kâbe yönü.
@@ -84,11 +83,10 @@
 * Her vakitten **11 dakika önce** hatırlatma; vakte özel hadis / ayet / dua ile. Hatırlatmalar **10 gün ileri** kurulur (uygulama 10 gün açılmasa da gelir); internet gerektirmez.
 * **Cuma:** "Cuma Namazı 🕌" kartı ve "Hayırlı Cumalar!" hatırlatması.
 * **Cuma uyarısı (erkeklere özel):** Peş peşe 3 Cuma, Cuma (Öğle) namazı "Kılmadı" işaretlenirse kişinin kendisine hadisli bir hatırlatma gelir; zincir sürdükçe her Cuma tekrar eder, metin sırayla değişir (Ebû Dâvûd/Tirmizî, Müslim). Aileye gitmez; boş, muaf ya da kılındı işaretli bir Cuma zinciri bozar (`lib/cuma_reminder.dart`).
-* Her gün **12:00**'de günün ayeti / hadisi.
 * **Mübarek günler:** Regaib, Miraç, Berat ve Mevlid kandilleri, Kadir Gecesi, Üç Ayların ve Ramazan'ın başlangıcı, arefeler, Ramazan ve Kurban bayramları, Hicri Yılbaşı ve Aşure için **1 gün kala akşam 19:00**'da, o günün anlamını anlatan açıklamalı bildirim. Tarihler **Diyanet hicri takviminden** alınır ve her yıl kendiliğinden ilerler.
 * **Tam zamanında:** "Alarm ve hatırlatıcılar" izniyle dakikası dakikasına (izin yoksa Ayarlar'da uyarı ve İzin ver düğmesi).
 * **Bildirim izinleri ekranı** (Ayarlar → Bildirimler → "Bildirim izinlerini kontrol et"; girişten sonra eksik varsa bir kez kendiliğinden açılır): bildirim izni, kesin alarm ve **pil tasarrufu muafiyeti** ✅/❌ ve tek dokunuşla ilgili Android ayarı; Samsung "Uyku moduna alınan uygulamalar" notu; **Test bildirimi gönder**; son bildirim / aile gönderim hatası.
-* Vakit hatırlatması ve 12:00 bildirimi her zaman açıktır. Aile bildirimleri (namaz / kaza / dua / kilit ekranı) Ayarlar'dan ayrı ayrı açılıp kapatılır.
+* Vakit hatırlatması her zaman açıktır. Aile bildirimleri (namaz / kaza / dua / kilit ekranı) Ayarlar'dan ayrı ayrı açılıp kapatılır.
 
 ### 6. ⚙️ Ayarlar
 * **Hesap:** Google adı ve e-postası, üyelik ve son giriş tarihi, tek satır bulut durumu ("Bulut senkronize ☁️"; bekleyen kayıt varsa sayısı, dokununca gönderir), Çıkış Yap.
