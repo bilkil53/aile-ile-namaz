@@ -18,7 +18,7 @@ void main() {
   });
 
   final quotes = <DailyQuote>[
-    ...ayetler, ...hadisler, ...dualar, ...motivasyonlar, ...ozluSozler,
+    ...hadisler, ...dualar, ...ozluSozler,
     for (final l in approachingQuotes.values) ...l,
   ];
 
@@ -59,7 +59,7 @@ void main() {
   });
 
   test('Dil İngilizceyken içerik İngilizce, Türkçeyken Türkçe', () async {
-    final q = ayetler.first;
+    final q = hadisler.first;
     final trText = q.text;
     await Lang.set(AppLang.en);
     expect(q.text, contentEn[trText]);

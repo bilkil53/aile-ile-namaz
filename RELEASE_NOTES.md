@@ -7,7 +7,7 @@
 - Gezinti modunda ekranlar yalnızca gezilir; vakit işaretlemek ve kaza kaydı için giriş gerekir.
 
 **Bugün**
-- Konum her açılışta otomatik alınır. Diyanet vakitleri, sıradaki vakit geri sayımı, günün ayeti/hadisi, kıble pusulası.
+- Konum her açılışta otomatik alınır. Diyanet vakitleri, sıradaki vakit geri sayımı, kıble pusulası.
 - 5 vakit kartı: Kıldı → Kılmadı → Muaf → Bekliyor. Muaf yalnızca kadın ve kız simgeli kişilerde görünür.
 - **Bayram ve kandil kartları:** bayram günlerinde bayram kartı (bayramın anlamı, Bayramlaş, Aileye gönder), kandil ve mübarek günlerde sade bilgi kartı; mübarek günden 1 gün önce "yarın" bilgi kartı (anlam ve önemi). Diğer günlerde görünmez.
 
@@ -31,7 +31,7 @@
 - Seviyeli rozetlerde Bronz / Gümüş / Altın / Elmas etiketi; kazanılmayan rozetler soluk ve altında ilerleme çubuğu. Yeni rozet ya da seviye kazanınca tebrik bildirimi.
 
 **Bildirimler**
-- Her vakitten **11 dk önce** hatırlatma, vakte özel hadis / ayet / dua ile. Cuma'ya özel hatırlatma. Her gün 12:00'de günün ayeti/hadisi.
+- Her vakitten **11 dk önce** hatırlatma, vakte özel hadis / ayet / dua ile. Cuma'ya özel hatırlatma.
 - **Mübarek günler:** Kandiller, Kadir Gecesi, Ramazan başlangıcı, arefeler, bayramlar, Hicri Yılbaşı ve Aşure için 1 gün kala akşam 19:00'da anlamını anlatan bildirim. Tarihler Diyanet hicri takviminden her yıl kendiliğinden güncellenir.
 - "Alarm ve hatırlatıcılar" izni verilirse hatırlatmalar dakikası dakikasına gelir.
 

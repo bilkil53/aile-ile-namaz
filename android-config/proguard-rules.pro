@@ -1,4 +1,4 @@
-# Zamanlanmış bildirimler (vakit hatırlatması, 12:00 günün sözü):
+# Zamanlanmış bildirimler (vakit hatırlatması, mübarek günler):
 # flutter_local_notifications kayıtlı bildirimleri Gson ile okur. R8 kod küçültmesi
 # genel tip bilgisini (Signature) silerse bildirim zamanı geldiğinde alıcı çöker
 # ("Missing type parameter") ve bildirim hiç görünmez. Bu kurallar bunu önler.

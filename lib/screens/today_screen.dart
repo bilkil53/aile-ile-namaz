@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' show DateFormat;
 
-import '../content/daily_content.dart';
 import '../cuma_reminder.dart';
 import '../data.dart';
 import '../lang.dart';
@@ -21,7 +20,7 @@ import '../widgets/login_required.dart';
 import '../widgets/prayer_icon.dart';
 import '../widgets/qibla_card.dart';
 
-/// "Bugün" sekmesi: karşılama, SIRADAKİ VAKİT, günün ayeti, vakit kartları, kıble.
+/// "Bugün" sekmesi: karşılama, SIRADAKİ VAKİT, vakit kartları, kıble.
 /// Vakte dokundukça Kıldı → Kılmadı → Muaf → Bekliyor sırasıyla ilerler.
 class TodayScreen extends StatefulWidget {
   const TodayScreen({super.key});
@@ -275,8 +274,6 @@ class _TodayScreenState extends State<TodayScreen> {
             // Tarih anahtarı: gece yarısı geçince kart yeniden kurulur (yeni günün kartı / yeni yılın takvimi)
             DiniGunCard(key: ValueKey(DateFormat('yyyy-MM-dd').format(DateTime.now()))),
             _heroCard(),
-            const SizedBox(height: 12),
-            _quoteCard(),
             const SizedBox(height: 16),
           ] else ...[
             _yesterdayInfo(),
@@ -449,36 +446,6 @@ class _TodayScreenState extends State<TodayScreen> {
                   ),
             style: TextStyle(fontSize: 11, color: white85, height: 1.35),
           ),
-        ],
-      ),
-    );
-  }
-
-  Widget _quoteCard() {
-    final q = dailyQuotes()[0];
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.card,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.transparent),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(q.category.toUpperCase(),
-              style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppColors.prayedMint, letterSpacing: 0.8)),
-          const SizedBox(height: 6),
-          if (q.arabic != null) ...[
-            Text(q.arabic!,
-                textAlign: TextAlign.right,
-                textDirection: TextDirection.rtl,
-                style: const TextStyle(fontSize: 18, color: AppColors.onCard, height: 1.6)),
-            const SizedBox(height: 6),
-          ],
-          Text(q.text, style: const TextStyle(fontSize: 14, color: AppColors.onCard, height: 1.4)),
-          const SizedBox(height: 6),
-          Text(q.source, style: const TextStyle(fontSize: 11, color: AppColors.onCardFaint)),
         ],
       ),
     );

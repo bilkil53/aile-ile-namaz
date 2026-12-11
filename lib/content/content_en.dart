@@ -6,40 +6,12 @@ import '../lang.dart';
 String tc(String tr) => Lang.isEn ? (contentEn[tr] ?? tr) : tr;
 
 const contentEn = <String, String>{
-  "Günün Ayeti · Diyanet Meali":
-      "Verse of the Day · Diyanet Translation",
   "Günün Hadis-i Şerifi · Diyanet":
       "Hadith of the Day · Diyanet",
   "Günün Duası · Manevi Niyaz":
       "Dua of the Day · Supplication",
-  "Bugünün Manevi Hatırlatması":
-      "Today's Spiritual Reminder",
   "Günün Özlü Sözü · Hikmet":
       "Saying of the Day · Wisdom",
-  "Namazın Önemi":
-      "The Importance of Prayer",
-  "Şüphesiz namaz, mü’minler üzerine belirli vakitlerde farz kılınmıştır.":
-      "Indeed, prayer has been made obligatory upon the believers at fixed times.",
-  "Nisâ Sûresi, 103. Âyet (Diyanet İşleri Başkanlığı Meali)":
-      "Surah an-Nisa, 4:103 (translated from the Diyanet Turkish meal)",
-  "Huşû ve Kurtuluş":
-      "Humility and Salvation",
-  "Müminler gerçekten kurtuluşa ermişlerdir; onlar ki, namazlarında derin bir saygı ve huşû içindedirler.":
-      "The believers have truly attained salvation: those who are humble and full of deep reverence in their prayers.",
-  "Mü'minûn Sûresi, 1-2. Âyetler (Diyanet İşleri Başkanlığı Meali)":
-      "Surah al-Mu'minun, 23:1-2 (translated from the Diyanet Turkish meal)",
-  "Sabır ve Namazla Yardım":
-      "Seeking Help Through Patience and Prayer",
-  "Sabır ve namaz ile Allah'tan yardım isteyin. Şüphesiz o, huşû duyanlardan başkasına pek ağır gelir.":
-      "Seek help from Allah through patience and prayer. Indeed, it is very hard except for those who are humble.",
-  "Bakara Sûresi, 45. Âyet (Diyanet İşleri Başkanlığı Meali)":
-      "Surah al-Baqarah, 2:45 (translated from the Diyanet Turkish meal)",
-  "Kötülükten Alıkoyan Namaz":
-      "Prayer That Keeps Away From Evil",
-  "Şüphesiz namaz, insanı hayasızlıktan ve her türlü kötülükten alıkoyar.":
-      "Indeed, prayer keeps a person away from indecency and every kind of evil.",
-  "Ankebût Sûresi, 45. Âyet (Diyanet İşleri Başkanlığı Meali)":
-      "Surah al-Ankabut, 29:45 (translated from the Diyanet Turkish meal)",
   "Namaz Dinin Direğidir":
       "Prayer Is the Pillar of the Religion",
   "Namaz dinin direğidir. Kim onu dosdoğru kılarsa dinini ikame etmiş olur; kim de onu terk ederse dinini yıkmış olur.":
@@ -94,20 +66,6 @@ const contentEn = <String, String>{
       "Rabbana atina fi'd-dunya hasanatan wa fi'l-akhirati hasanatan wa qina 'adhaba'n-nar. Our Lord! Give us good in this world and good in the Hereafter, and protect us from the punishment of the Fire.",
   "Bakara Sûresi, 201. Âyet":
       "Surah al-Baqarah, 2:201",
-  "Namaz Vakti Bir Fırsattır":
-      "Prayer Time Is an Opportunity",
-  "Her ezan, dünyanın telaşından sıyrılıp Yaratıcının huzuruna çıkmak için sana sunulan eşsiz bir randevudur. Bugün vakitlerini erteleme.":
-      "Every call to prayer is a unique appointment offered to you to step away from the rush of the world and stand before the Creator. Don't postpone your prayers today.",
-  "Aile ile Namaz Manevi Hatırlatma":
-      "Aile ile Namaz Spiritual Reminder",
-  "Birlikte Daha Güçlüyüz":
-      "We Are Stronger Together",
-  "Aile fertlerinin 'Namazını kıldın mı?' teşviki, cennet yolunda birbirine uzatılan en samimi eldir. Aileni teşvik etmeyi unutma!":
-      "A family member asking \"Have you prayed?\" is the most sincere hand extended to one another on the path to Paradise. Don't forget to encourage your family!",
-  "Kaza Borcu Dağ Değildir":
-      "Missed Prayers Are Not a Mountain",
-  "Kılınan her bir kaza namazı, ruhun üzerindeki bir yükü hafifletir. Küçük adımların istikrarı, büyük engelleri aşmanın en kutlu yoludur.":
-      "Every missed prayer you make up lightens a burden on the soul. Steady small steps are the most blessed way to overcome big obstacles.",
   "Secdenin Kıymeti":
       "The Value of Prostration",
   "Secde, yere fısıldayıp göklerin ötesinden işitildiğin en yakın ve en samimi makamdır.":
