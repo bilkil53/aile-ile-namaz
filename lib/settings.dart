@@ -31,7 +31,6 @@ class AppSettings {
   /// Vakit hatırlatması (11 dk önce) zorunlu, kapatılamaz.
   static bool get prayerReminders => true;
 
-
   static bool get familyAlerts => _p.getBool('familyAlerts') ?? true;
   static Future<void> setFamilyAlerts(bool v) => _p.setBool('familyAlerts', v);
 
