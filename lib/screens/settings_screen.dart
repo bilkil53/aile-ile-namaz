@@ -980,7 +980,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             _bigCard([
               _title(t('Bildirimler', 'Notifications')),
               _divider(),
-              _tapRow(t('Bildirim izinlerini kontrol et', 'Check notification permissions'), Icons.health_and_safety_outlined,
+              _tapRow(t('Bildirim izinlerini kontrol et', 'Check notification permissions'), Icons.notifications_active_outlined,
                   () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NotifyHealthScreen())),
                   sub: t('İzin, kesin alarm, pil tasarrufu · test bildirimi', 'Permission, exact alarms, battery saver · test notification'),
                   trailing: const Icon(Icons.chevron_right, color: Colors.white)),
