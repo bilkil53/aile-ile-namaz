@@ -141,6 +141,16 @@ class Notifications {
           description: t('Aileden biri namaz kılınca veya dua gönderince', 'When a family member prays or sends a dua'),
           importance: Importance.high,
         ));
+    // Kanal eskiden "Günün ayeti ve hadisi" adıyla kuruldu (12:00 bildirimi 11 Ara 2026'da kaldırıldı);
+    // var olan kanalın görünen adı ve açıklaması ancak açıkça yeniden oluşturulunca güncellenir.
+    await _plugin
+        .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
+        ?.createNotificationChannel(AndroidNotificationChannel(
+          'gunluk_icerik',
+          t('Mübarek günler', 'Blessed days'),
+          description: t('Mübarek günlerden bir gün önce hatırlatma', 'A reminder the day before blessed days'),
+          importance: Importance.defaultImportance,
+        ));
   }
 
   static Future<void> requestPermission() async {
