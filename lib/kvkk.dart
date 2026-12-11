@@ -30,7 +30,7 @@ class Kvkk {
 
   /// Bu uygulamanın gösterdiği Açık Rıza Metni sürümü. Metin değişince birlikte artırılır
   /// (sunucuda private.riza_version() de aynı anda yükseltilir).
-  static const rizaTextVersion = 2;
+  static const rizaTextVersion = 3;
 
   /// Sunucunun istediği metin sürümü (son kontrolde öğrenilen, telefonda saklanır: internetsiz yeniden
   /// açılışta da eski metinle rıza alınmaz) bu uygulamanınkinden yeni: pencere rıza almak yerine
