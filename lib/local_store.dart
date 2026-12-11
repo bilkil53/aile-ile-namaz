@@ -73,6 +73,7 @@ class LocalStore {
       // Aynı hesap: bellekte/diskte bu hesap adına saklanmış kayıt kaldıysa (ör. saklama diske
       // yazılamadı) kuyruğa geri alınır; telefondaki daha yeni kayıt önce gelir.
       if (parkedCount(uid) > 0) restoreParked(uid);
+      restoreMuaf(uid);
       return false;
     }
     if (owner != null) {
@@ -80,6 +81,7 @@ class LocalStore {
       // onun adına gönderemez); önceki hesap bu telefonda tekrar girince geri yüklenir.
       // Saklama bellekte hemen olur (silmeden önce); diske yazılamazsa uyarı bırakılır, bellekteki
       // kopya bu açılış boyunca durur ve sonraki yazmada diske geçer.
+      parkMuaf(owner);
       unawaited(parkPending(owner).then((ok) {
         if (!ok) Log.warn('hesap', 'önceki hesabın bekleyen kayıtları diske yazılamadı');
       }));
@@ -87,6 +89,7 @@ class LocalStore {
     }
     unawaited(p.setString(_kOwner, uid));
     final back = restoreParked(uid);
+    restoreMuaf(uid);
     if (back > 0) Log.warn('hesap', 'saklanan $back gönderilmemiş kayıt geri yüklendi');
     return owner != null;
   }
@@ -190,6 +193,75 @@ class LocalStore {
   static void dropParked(String uid) {
     final m = _parked();
     if (m.remove(uid) != null) unawaited(_saveParked(m));
+    final mm = _parkedMuaf();
+    if (mm.remove(uid) != null) unawaited(_saveParkedMuaf(mm));
+  }
+
+  // ---- Saklanan Muaf haftası durumu (telefondaki 'muaf.*'): hesap başına, en fazla [parkDays] gün ----
+  // Çıkışta / hesap değişiminde silinmeden önce saklanır, aynı hesap girince geri yüklenir: hangi Muaf'ın
+  // otomatik yazıldığı ve gönderilemeyen (çevrimdışı) hafta durumu kaybolmasın (denetim 9 Ara 2026, bulgu 3-4).
+  // Gönderilmemişse ('muaf.dirty') telefon kazanır ve gönderilir; değilse sunucudaki durum okunur.
+  // Telefon değişir ya da sıfırlanırsa saklanan durum yoktur (sunucudaki son durum geçerli).
+  static const _kParkedMuaf = 'parkedMuaf.v1';
+
+  static Map<String, dynamic> _parkedMuaf() {
+    try {
+      final raw = AppSettings.prefs.getString(_kParkedMuaf);
+      return raw == null ? {} : Map<String, dynamic>.from(jsonDecode(raw) as Map);
+    } catch (_) {
+      return {};
+    }
+  }
+
+  static Future<bool> _saveParkedMuaf(Map<String, dynamic> m) async {
+    final p = AppSettings.prefs;
+    try {
+      return m.isEmpty ? await p.remove(_kParkedMuaf) : await p.setString(_kParkedMuaf, jsonEncode(m));
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Bu hesabın telefondaki Muaf haftası durumunu ayrı saklar (silmeden önce çağrılır).
+  static void parkMuaf(String uid, {DateTime? now}) {
+    if (uid.isEmpty || uid == 'local') return;
+    final p = AppSettings.prefs;
+    final keys = p.getKeys().where((k) => k.startsWith('muaf.')).toList();
+    final m = _parkedMuaf();
+    if (keys.isEmpty) {
+      if (m.remove(uid) != null) unawaited(_saveParkedMuaf(m));
+      return;
+    }
+    m[uid] = {
+      'pa': (now ?? DateTime.now()).toUtc().toIso8601String(),
+      'v': {for (final k in keys) k: p.get(k)},
+    };
+    unawaited(_saveParkedMuaf(m));
+  }
+
+  /// Bu hesap için saklanan Muaf haftası durumunu geri yükler (telefonda zaten durum varsa dokunmaz).
+  /// Dönüş: geri yüklendi mi.
+  static bool restoreMuaf(String uid, {DateTime? now}) {
+    final m = _parkedMuaf();
+    final entry = m.remove(uid) as Map?;
+    if (entry == null) return false;
+    unawaited(_saveParkedMuaf(m));
+    final at = DateTime.tryParse((entry['pa'] as String?) ?? '');
+    if (at == null || (now ?? DateTime.now()).difference(at).inDays >= muafKeepDays) return false; // özel nitelikli: kısa
+    final p = AppSettings.prefs;
+    if (p.getKeys().any((k) => k.startsWith('muaf.'))) return false;
+    final v = Map<String, dynamic>.from((entry['v'] as Map?) ?? const {});
+    for (final e in v.entries) {
+      final x = e.value;
+      if (x is String) {
+        unawaited(p.setString(e.key, x));
+      } else if (x is bool) {
+        unawaited(p.setBool(e.key, x));
+      } else if (x is List) {
+        unawaited(p.setStringList(e.key, x.map((y) => '$y').toList()));
+      }
+    }
+    return v.isNotEmpty;
   }
 
   static int parkedCount(String uid) => (((_parked()[uid] as Map?)?['queue'] as List?) ?? const []).length;

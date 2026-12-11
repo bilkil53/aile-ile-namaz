@@ -13,6 +13,7 @@ import '../models.dart';
 import '../notifications.dart';
 import '../prayer_times.dart';
 import '../settings.dart';
+import '../sync_logic.dart';
 import '../theme.dart';
 import '../widgets/dini_gun_card.dart';
 import '../widgets/kerahat_card.dart';
@@ -48,6 +49,7 @@ class _TodayScreenState extends State<TodayScreen> {
     CumaReminder.genderChanged.addListener(_onLocation); // Muaf seçeneği ve Cuma etiketi güncellensin
     LocalStore.queueChanged.addListener(_onQueue);
     Repo.rejectNotice.addListener(_onRejected);
+    Repo.excusedBlocked.addListener(_onExcusedBlocked);
     _load();
     // Geri sayım için dakikada bir yenile (saniyelik yenileme pil harcar).
     _ticker = Timer.periodic(const Duration(seconds: 30), (_) {
@@ -68,6 +70,7 @@ class _TodayScreenState extends State<TodayScreen> {
     CumaReminder.genderChanged.removeListener(_onLocation);
     LocalStore.queueChanged.removeListener(_onQueue);
     Repo.rejectNotice.removeListener(_onRejected);
+    Repo.excusedBlocked.removeListener(_onExcusedBlocked);
     _ticker?.cancel();
     super.dispose();
   }
@@ -126,22 +129,34 @@ class _TodayScreenState extends State<TodayScreen> {
 
   bool _canExcuse = true;
 
-  /// Muaf haftası (kullanıcının aynı gün 2 Muaf'ı + 7 gün, bu telefonda): vakti girmiş boş vakitler (bugün ve
-  /// sunucunun kabul ettiği önceki 2 gün) Muaf yazılır ki Karne puanı ve çocuk hedefi bozulmasın. Vakti girmemiş
-  /// vakte yazılmaz; yazılan vakit dokunarak değiştirilebilir ve bu oturumda yeniden yazılmaz. Hafta içinde elle
-  /// Kıldı / Kılmadı işaretlenince durur. Başka telefondaki işaret ezilmesin diye yalnız sunucudan yüklemeden sonra.
+  /// Muaf haftası (kullanıcının bugüne koyduğu 2 Muaf, o gün dahil 5 gün, bu telefonda): vakti girmiş boş vakitler (bugün ve
+  /// sunucunun kabul ettiği önceki 2 gün) Muaf yazılır ki Karne puanı bozulmasın. Vakti girmemiş
+  /// vakte yazılmaz; yazılan vakit dokunarak değiştirilebilir ve bu oturumda yeniden yazılmaz. Bugün 2 vakit
+  /// Kıldı / Kılmadı işaretlenince hafta bozulur, yazım durur. Başka telefondaki işaret ezilmesin diye yalnız sunucudan yüklemeden sonra.
   final _autoMuafDone = <String>{};
   int _autoMuafEpoch = 0; // hafta başlangıcı değişince _autoMuafDone sıfırlanır
   final _autoMuafFetched = <String>{}; // 2 gün öncesi oturumda bir kez sunucudan okunur
   bool _muafAheadNow = false; // build başına bir kez hesaplanır
   bool _autoMuafRunning = false;
+  bool _muafDaysStale = false; // hafta durumu sunucudan değişti: günler yeniden okunana kadar yazılmaz
   bool _serverLoaded = false;
   Future<void> _autoMuaf() async {
     if (isGuest || !_canExcuse || !_serverLoaded || _autoMuafRunning) return;
     _autoMuafRunning = true;
     try {
-      // Başlangıç günü önce sunucudan (oturum kapanınca / telefon değişince kaybolmasın), olmazsa telefondan
-      if (await Repo.syncMuafStart() && mounted) setState(() {});
+      // Hafta durumu önce sunucuyla eşitlenir (oturum kapanınca / telefon değişince kaybolmasın)
+      if (await Repo.syncMuafWeek()) _muafDaysStale = true;
+      // Durum başka telefondan geldiyse bugün ve dün önce sunucudan okunur: oradaki işaretlerin (ilk Muaf,
+      // sonradan Kıldı) üstüne eski kopyayla Muaf yazılmasın. Okunamazsa bu tur yazılmaz, sonraki tur dener.
+      if (_muafDaysStale) {
+        if (!await Repo.loadMyDay(todayStr()) || !await Repo.loadMyDay(_yesterdayStr())) return;
+        _muafDaysStale = false;
+        if (!mounted) return;
+        setState(() {
+          _today = LocalStore.day(todayStr());
+          _yesterday = LocalStore.day(_yesterdayStr());
+        });
+      }
       // Hafta geri alınıp yeniden başladıysa önceki yazımlar boşaltılmıştır: yeniden yazılabilsin
       if (_autoMuafEpoch != Notifications.muafEpoch) {
         _autoMuafEpoch = Notifications.muafEpoch;
@@ -149,20 +164,35 @@ class _TodayScreenState extends State<TodayScreen> {
       }
       final now = DateTime.now();
       final times = _times;
-      final start = Notifications.muafStart(now);
-      if (!mounted || times == null || !_isSameDay(times.date, now) || start == null || !Notifications.muafAhead()) return;
-      for (final back in [2, 1, 0]) {
-        final day = DateTime(now.year, now.month, now.day - back);
-        if (!Notifications.inMuafWeek(day, start)) continue;
+      final rec = Notifications.muafRecord();
+      final start = rec.start;
+      if (!mounted || start == null) return;
+      // Kaçırılan günler de (hafta bitmiş ya da sonradan bozulmuş olsa da, bozulduğu günden öncekiler) doldurulur
+      for (final day in Notifications.muafFillDays(start: start, broken: rec.broken, now: now)) {
+        // UTC ile: yaz saati geçişinde gün farkı 23 saat çıkıp yanlış güne düşmesin
+        final back = DateTime.utc(now.year, now.month, now.day).difference(DateTime.utc(day.year, day.month, day.day)).inDays;
+        // Bugün için vakit saatleri gerekir; yoksa yalnız geçmiş günler yazılır
+        if (back == 0 && (times == null || !_isSameDay(times.date, now))) continue;
         final date = Notifications.dateKey(day);
-        // 2 gün önce bu ekranda yüklenmiyor: önce sunucudaki son hâli alınır
-        if (back == 2 && _autoMuafFetched.add(date)) await Repo.dayPrayers([myId], date);
+        // Sunucunun kabul etmeyeceği güne (İstanbul tarihine göre) yazılmaz: kayıt reddedilip uyarı çıkmasın
+        if (!isPrayerDateWritable(date, now)) continue;
+        // 2 gün önce bu ekranda yüklenmiyor: önce sunucudaki son hâli alınır; okunamazsa o güne yazılmaz
+        if (back == 2 && !_autoMuafFetched.contains(date)) {
+          if (!await Repo.loadMyDay(date)) continue;
+          _autoMuafFetched.add(date);
+        }
         final cur = LocalStore.day(date);
         final keys = Notifications.autoMuafKeys(cur,
-            startDay: _isSameDay(day, start), arrived: (k) => back > 0 || !times.at(times.timeFor(k)).isAfter(now));
+            startDay: _isSameDay(day, start), arrived: (k) {
+          if (back > 0) return true;
+          final tt = times!;
+          return !tt.at(tt.timeFor(k)).isAfter(now);
+        });
         for (final k in keys) {
-          // Her yazımdan hemen önce: hâlâ boş mu, hafta hâlâ sürüyor mu (aradaki dokunuş ezilmesin)
-          if (!Notifications.muafAhead() || (LocalStore.day(date)[k] ?? PrayerStatus.none) != PrayerStatus.none) continue;
+          // Her yazımdan hemen önce: hâlâ boş mu, gün hâlâ yazılacaklar arasında mı (aradaki dokunuş ezilmesin)
+          final r = Notifications.muafRecord();
+          if (r.start != start || !Notifications.muafFillDays(start: r.start, broken: r.broken, now: now).contains(day)) return;
+          if ((LocalStore.day(date)[k] ?? PrayerStatus.none) != PrayerStatus.none) continue;
           if (!_autoMuafDone.add('$date|$k')) continue;
           await Repo.setPrayer(key: k, status: PrayerStatus.excused, date: date, autoMuaf: true);
           if (!mounted) return;
@@ -192,6 +222,20 @@ class _TodayScreenState extends State<TodayScreen> {
   /// Bekleyen kayıtlar değişti: vakitlerin ⏳ / ☁️✓ simgesi yenilenir (uyarı gösterilmez).
   void _onQueue() {
     if (mounted) setState(() {});
+  }
+
+  bool _excusedWarned = false; // açılış başına bir kez
+  void _onExcusedBlocked() {
+    if (!mounted || isGuest) return;
+    if (!_excusedWarned) {
+      _excusedWarned = true;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(t('⚠️ Ailede erkek olarak kayıtlısın; "Muaf" işaretin kaydedilmedi, vakit Bekliyor\'a döndü.',
+            '⚠️ You are recorded as male in your family; your "Excused" mark was not saved and the prayer is back to Pending.')),
+        duration: const Duration(seconds: 6),
+      ));
+    }
+    unawaited(_load()); // Muaf seçeneği ve vakitler sunucudaki son duruma göre
   }
 
   void _onRejected() {

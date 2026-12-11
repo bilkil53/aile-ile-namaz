@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:aile_ile_namaz/main.dart' as app;
+import 'package:aile_ile_namaz/member_icon.dart';
 
 const lang = String.fromEnvironment('TEST_LANG', defaultValue: 'tr');
 const en = lang == 'en';
@@ -52,6 +53,18 @@ Future<void> passStartupDialogs(WidgetTester t, Finder home) async {
         await settle(t, 2);
       }
       await t.tap(find.text(L('Devam et', 'Continue')));
+      await settle(t, 6);
+      continue;
+    }
+    // Bireyselde zorunlu cinsiyet teyidi (cinsiyet + uygun simge; kapatılamaz): Erkek ve ilk simge seçilir
+    final gender = find.text(L('1. Cinsiyetin', '1. Your gender'));
+    if (gender.evaluate().isNotEmpty) {
+      await t.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text(L('Erkek', 'Male'))).first);
+      await settle(t, 4);
+      // Simge: pencere içindeki ilk simge (çipler de GestureDetector içerir; simgeye doğrudan basılır)
+      await t.tap(find.descendant(of: find.byType(AlertDialog), matching: find.byType(MemberIcon)).first);
+      await settle(t, 4);
+      await t.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text(L('Kaydet', 'Save'))).last);
       await settle(t, 6);
       continue;
     }

@@ -98,14 +98,6 @@ const kidIcons = {kidBoy, kidGirl, kidGirlScarf};
 
 const femaleIcons = {'🧕', '🧕🏻', '🧕🏼', '🧕🏽', '🧕🏾', '🧕🏿', '👩', '👵', '👱‍♀️', '👧', girlScarf, girlPlain, kidGirl, kidGirlScarf};
 
-/// Muaf seçeneği bu kişi için geçerli mi? Bilinmiyorsa (bireysel mod) gösterilir.
-bool canBeExcused(String role, String icon, [String? gender]) {
-  if (gender != null) return gender == 'f';
-  if (femaleIcons.contains(icon) || role == 'Anne') return true;
-  if (maleTitles.contains(role) || maleIcons.contains(icon)) return false;
-  return true;
-}
-
 /// Reisin gözünden sahiplik eki: "Kızı" → "Kızın", "Eşi" → "Eşin" …
 const _possessive = {
   'Eşi': 'Eşin',
@@ -153,8 +145,8 @@ const iconGroups = <String, List<String>>{
   'Kadın / Anne / Eş': ['🧕', '👩', '👵', '👱‍♀️'],
   'Erkek / Baba / Eş': ['🧔', '👨', '👴', '👱‍♂️'],
   'Çocuk (🌱 = 15 yaş altı)': ['👦', girlScarf, girlPlain, kidBoy, kidGirlScarf, kidGirl],
-  'Diğer': ['🏡', '👤', '👥', '🌟', '🕌'],
 };
+// Nötr simgeler (🏡 👤 👥 🌟 🕌) seçimden kaldırıldı (kullanıcı kararı, 9 Ara 2026): simge cinsiyetin ikinci teyidi.
 
 /// Simge grubu başlığı seçilen dilde.
 String iconGroupText(String tr) => Lang.isEn
@@ -162,7 +154,6 @@ String iconGroupText(String tr) => Lang.isEn
           'Kadın / Anne / Eş': 'Woman / Mother / Wife',
           'Erkek / Baba / Eş': 'Man / Father / Husband',
           'Çocuk (🌱 = 15 yaş altı)': 'Child (🌱 = under 15)',
-          'Diğer': 'Other',
         }[tr] ??
         tr
     : tr;
@@ -170,6 +161,40 @@ String iconGroupText(String tr) => Lang.isEn
 /// Simgeden cinsiyet: kadın/kız simgesi → 'f' (Muaf açılır), erkek simgesi → 'm', diğerleri → null.
 String? genderOfIcon(String icon) =>
     femaleIcons.contains(icon) ? 'f' : (maleIcons.contains(icon) ? 'm' : null);
+
+/// Muaf haftası kaydının saklama süresi (gün, başlangıçtan): sunucu (geçiş 76) ve telefon aynı süreyi kullanır.
+const muafKeepDays = 12;
+
+/// Ünvandan cinsiyet (cinsiyet belirtmeyen ünvanda null).
+String? genderOfTitle(String title) =>
+    femaleTitles.contains(title) ? 'f' : (maleTitles.contains(title) ? 'm' : null);
+
+/// Seçim pencerelerinde gösterilen simgeler (cinsiyete göre): kadın + kız / erkek + oğlan.
+List<String> iconsForGender(String g) => [
+      for (final list in iconGroups.values)
+        for (final ic in list)
+          if (genderOfIcon(ic) == g) ic,
+    ];
+
+/// Cinsiyet çift teyidi (kullanıcı kararı, 9 Ara 2026): cinsiyet açıkça seçilmiş, simge o cinsiyetin simgesi ve
+/// ünvan (cinsiyet belirtiyorsa) ona uygun. Nötr simge teyit sayılmaz.
+bool genderConfirmed({required String? gender, required String icon, required String title}) {
+  if (gender != 'f' && gender != 'm') return false;
+  final tg = genderOfTitle(title);
+  return genderOfIcon(icon) == gender && (tg == null || tg == gender);
+}
+
+/// Ailede (1'den fazla kişi) cinsiyeti teyitli olmayan üyeler: reis bunları tamamlamadan devam edemez.
+List<Member> membersNeedingGender(List<Member> members) => members.length < 2
+    ? const []
+    : [
+        for (final m in members)
+          if (!memberGenderOk(m)) m,
+      ];
+
+/// Üyenin cinsiyeti ailede geçerli mi: kayıt tutarlı ve (sunucu destekliyorsa) reis açıkça teyit etmiş (geçiş 73).
+bool memberGenderOk(Member m) =>
+    m.reisConfirmed != false && genderConfirmed(gender: m.gender, icon: m.icon, title: m.roleTitle);
 
 class Pool {
   final String id;
@@ -210,12 +235,17 @@ class Member {
   /// 'm' / 'f' / null — Aile Reisi verir; "Muaf" seçeneği için.
   final String? gender;
 
+  /// Reis cinsiyet ve simgeyi açıkça teyit etti mi (geçiş 73). Sunucuda sütun yoksa (eski sunucu) null: yalnız
+  /// kaydın tutarlılığına bakılır.
+  final bool? reisConfirmed;
+
   Member({
     required this.userId,
     required this.name,
     required this.roleTitle,
     required this.icon,
     this.gender,
+    this.reisConfirmed,
   });
 
   factory Member.fromMap(Map<String, dynamic> m) {
@@ -227,6 +257,7 @@ class Member {
       roleTitle: m['role_title'] as String? ?? 'Aile Ferdi',
       icon: m['icon'] as String? ?? '👥',
       gender: m['gender'] as String?,
+      reisConfirmed: m.containsKey('gender_confirmed_at') ? m['gender_confirmed_at'] != null : null,
     );
   }
 

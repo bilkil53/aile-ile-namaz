@@ -18,6 +18,19 @@ void main() {
     expect(karneScore({k(day(1)): all(PrayerStatus.none)}, week, now: now), (0, 0));
   });
 
+  test('Süren Muaf haftası: bugünün Muaf yazılacak boş vakitleri puana girmez (yalnız bugün, yalnız boşsa)', () {
+    final data = {
+      k(day(1)): all(PrayerStatus.prayed),
+      k(day(0)): {...all(PrayerStatus.none), 'fajr': PrayerStatus.excused, 'dhuhr': PrayerStatus.excused, 'asr': PrayerStatus.prayed},
+    };
+    // bugün: sabah ve öğle Muaf (sayılmaz), ikindi Kıldı, akşam ve yatsı boş
+    expect(karneScore(data, [day(1), day(0)], now: now), (6, 8));
+    expect(karneScore(data, [day(1), day(0)], now: now, muafToday: {'maghrib', 'isha'}), (6, 6));
+    // dünün boş vakti etkilenmez, işaretli vakit de
+    final d2 = {k(day(1)): {...all(PrayerStatus.prayed), 'isha': PrayerStatus.none}};
+    expect(karneScore(d2, [day(1)], now: now, muafToday: {'isha'}), (4, 5));
+  });
+
   test('Hafta 7x5=35, ay 30x5=150 vakit; işaretsizler kılınmadı sayılır', () {
     final data = {k(day(2)): all(PrayerStatus.prayed), k(day(1)): all(PrayerStatus.prayed)};
     expect(karneFirstMarkedDay(data), k(day(2)));

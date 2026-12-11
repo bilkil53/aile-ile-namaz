@@ -4,6 +4,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show PlatformException;
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 
 import 'data.dart';
 import 'lang.dart';
@@ -118,7 +119,9 @@ class Push {
     if (isGuest) return _set(false, t('Giriş yapılmadı', 'Not signed in'));
     // Ücretsizde de kayıtlı kalır: katılım ve Pro isteği bildirimleri herkese gider (sunucu namaz/kaza/dua
     // bildirimlerini Pro kilidi açıksa ücretsiz kişiye göndermez; filtre sunucuda push_allowed_recipients).
-    if (!AppSettings.familyAlerts) {
+    // Aile bildirimleri kapalıysa da cihaz kayıtlı kalır (family_alerts=false): zorunlu "seni bekliyor" bildirimi
+    // (geçiş 75) gitsin; sunucu diğer aile bildirimlerini bu cihaza göndermez. Sunucuda 75 yoksa eski davranış: kayıt silinir.
+    if (!AppSettings.familyAlerts && _noFamilyCol) {
       await unregister();
       return _set(false, t('Aile bildirimleri kapalı', 'Family notifications are off'));
     }
@@ -146,6 +149,12 @@ class Push {
       if (tok == null) return _set(false, t('Cihaz adresi alınamadı', 'Could not get the device address'));
       await _save(tok, strict: true);
       _refreshSub ??= fm.onTokenRefresh.listen(_save);
+      if (!AppSettings.familyAlerts) {
+        if (_noFamilyCol) {
+          await unregister();
+        }
+        return _set(false, t('Aile bildirimleri kapalı', 'Family notifications are off'));
+      }
       _set(true, t('Hazır ✓ Uygulama kapalıyken de bildirim gelir', 'Ready ✓ Notifications arrive even when the app is closed'));
     } catch (e) {
       lastErrorDetail = _detail(e);
@@ -157,21 +166,30 @@ class Push {
     }
   }
 
+  static bool _noFamilyCol = false; // sunucuda geçiş 75 yok: family_alerts yazılmaz
   static Future<void> _save(String t, {bool strict = false}) async {
     if (isGuest) return;
     _token = t;
+    Future<void> up(bool withFamily) => supa.from('devices').upsert({
+          'user_id': myId,
+          'fcm_token': t,
+          'platform': 'android',
+          'notify_prayer': AppSettings.notifyPrayer,
+          'notify_kaza': AppSettings.notifyKaza,
+          'notify_dua': AppSettings.notifyDua,
+          'lock_screen': AppSettings.lockScreen,
+          if (withFamily) 'family_alerts': AppSettings.familyAlerts,
+          'lang': Lang.code, // aile bildirimleri bu cihaza bu dilde gelir (sunucu seçer)
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+        }, onConflict: 'user_id,fcm_token').timeout(const Duration(seconds: 10));
     try {
-      await supa.from('devices').upsert({
-        'user_id': myId,
-        'fcm_token': t,
-        'platform': 'android',
-        'notify_prayer': AppSettings.notifyPrayer,
-        'notify_kaza': AppSettings.notifyKaza,
-        'notify_dua': AppSettings.notifyDua,
-        'lock_screen': AppSettings.lockScreen,
-        'lang': Lang.code, // aile bildirimleri bu cihaza bu dilde gelir (sunucu seçer)
-        'updated_at': DateTime.now().toUtc().toIso8601String(),
-      }, onConflict: 'user_id,fcm_token').timeout(const Duration(seconds: 10));
+      try {
+        await up(!_noFamilyCol);
+      } on PostgrestException catch (e) {
+        if (_noFamilyCol || (e.code != 'PGRST204' && e.code != '42703')) rethrow;
+        _noFamilyCol = true; // sütun yok: eski sunucu
+        await up(false);
+      }
     } catch (e) {
       if (strict) rethrow;
     }

@@ -19,6 +19,8 @@ import '../push.dart';
 
 import '../theme.dart';
 import '../ui_test_mode.dart';
+import '../gender_gate.dart';
+import '../widgets/gender_confirm_dialog.dart';
 import '../widgets/pro_lock.dart';
 import 'karne_screen.dart';
 import 'kaza_screen.dart';
@@ -48,6 +50,16 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   int _tab = 0;
 
   void _selectTab(int i) {
+    // Reis: ailede cinsiyeti teyitsiz üye varken yalnız Aile sekmesi (kullanıcı kararı, 9 Ara 2026)
+    if (GenderGate.active && i != 1) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(GenderGate.waiting.value
+              ? t('Aile Reisinin cinsiyetini ve simgeni teyit etmesi bekleniyor.', 'Waiting for the head of family to confirm your gender and icon.')
+              : t('Önce Aile sekmesinde üyelerin cinsiyet ve simgesini tamamla.',
+                  'First complete the gender and icon of your family members on the Family tab.'))));
+      setState(() => _tab = 1);
+      return;
+    }
     if (HomeShellTabs.locked(i, demo: Pro.isDemo)) {
       final names = [t('Bugün', 'Today'), t('Aile Havuzu', 'Family'), t('Kaza', 'Kaza'), t('Karne', 'Report')];
       unawaited(showProRequired(context, feature: names[i]));
@@ -65,6 +77,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     Pro.changed.addListener(_onProChanged);
+    GenderGate.pending.addListener(_onGate);
+    GenderGate.waiting.addListener(_onGate);
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       // İmza kontrolü her şeyden önce: tutmazsa uygulama açılmaz (fail-closed), aşağıdakiler başlamaz
@@ -123,6 +137,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       unawaited(Pro.refresh()); // reis Pro aldıysa aile de hemen Pro olsun
       unawaited(Pro.loadRequests()); // reise gelen Pro istekleri
       unawaited(_consentCheck()); // sunucuda geçerli açık rıza yoksa yeniden sorulur
+      if (GenderGate.waiting.value) unawaited(Repo.requestGenderConfirm()); // hâlâ bekliyorsa reise yeniden haber
     }
   }
 
@@ -194,8 +209,19 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       unawaited(Push.register());
     }
     // Bireysel mod (havuzu yok ya da havuzda tek kişi): "Muaf" yalnız kadına açılır, cinsiyeti kendisi söyler.
-    // Aile modundan çıkan da sorulur: aile modundayken askedGender sıfırlanır (_listenFamily).
-    if (!(p.getBool('askedGender') ?? false)) {
+    // Aile modundan çıkan da sorulur: aile modundayken bayrak sıfırlanır (_listenFamily, Repo.canExcuse).
+    // "Soruldu" bayrağı hesaba bağlı (cuma.*: çıkışta beyanla birlikte silinir, yeniden girişte bireyselde yeniden
+    // sorulur). Eski sürümün telefona bağlı bayrağı bir kez taşınır: beyan duruyorsa soruldu sayılır.
+    if (p.containsKey('askedGender')) {
+      if ((p.getBool('askedGender') ?? false) && p.getString('cuma.myGender') != null) await p.setBool(CumaReminder.kAsked, true);
+      await p.remove('askedGender');
+    }
+    // Cinsiyet çift teyitli olmalı (kullanıcı kararı, 9 Ara 2026): cinsiyet + ona uygun simge. Simgesi olmayan eski
+    // beyan da yeniden sorulur.
+    final confirmed = (p.getBool(CumaReminder.kAsked) ?? false) &&
+        genderOfIcon(p.getString(CumaReminder.kIcon) ?? '') != null &&
+        genderOfIcon(p.getString(CumaReminder.kIcon) ?? '') == p.getString('cuma.myGender');
+    if (!confirmed) {
       bool solo = false;
       try {
         solo = await Repo.isSolo().timeout(const Duration(seconds: 6));
@@ -203,31 +229,12 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         return; // çevrimdışı: aile üyesine boş yere sorulmasın, sonraki açılışta sorulur
       }
       if (!solo || !mounted) return; // aile modunda cinsiyeti reis belirler
-      final g = await showDialog<String>(
-        context: context,
-        barrierDismissible: false,
-        builder: (ctx) => AlertDialog(
-          scrollable: true,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-          icon: const Icon(Icons.person_outline, color: AppColors.emerald, size: 32),
-          title: Text(t('Cinsiyetin', 'Your gender'), style: const TextStyle(fontSize: 17)),
-          content: Text(t(
-            'Kadınlar için "Muaf" seçeneği açılır. Bu bilgi yalnız bu telefonda tutulur.',
-            'The "Excused" option is available for women. This is kept only on this phone.',
-          )),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, 'm'), child: Text(t('Erkek', 'Male'))),
-            FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: AppColors.emerald),
-              onPressed: () => Navigator.pop(ctx, 'f'),
-              child: Text(t('Kadın', 'Female')),
-            ),
-          ],
-        ),
-      );
-      if (g == null) return; // geri tuşuyla kapatıldı: sonraki açılışta yeniden sorulsun
-      await CumaReminder.rememberGender(g);
-      await p.setBool('askedGender', true);
+      // Kapatılamaz: cinsiyet ve simge seçilmeden uygulama devam etmez
+      final r = await GenderConfirmDialog.show(context, mandatory: true);
+      if (r == null) return;
+      await CumaReminder.rememberGender(r.$1);
+      await p.setString(CumaReminder.kIcon, r.$2);
+      await p.setBool(CumaReminder.kAsked, true);
     }
   }
 
@@ -238,12 +245,22 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     setState(() {
       if (HomeShellTabs.locked(_tab, demo: Pro.isDemo)) _tab = 0;
     });
-    unawaited(Push.register()); // demo'da kaydı siler, Pro'da yeniden kaydeder
+    unawaited(Push.register()); // cihaz kaydını tazeler (ücretsizde de kayıtlı kalır; aile bildirimi süzgeci sunucuda)
     unawaited(Notifications.reschedule()); // demo'da hepsini iptal eder
+  }
+
+  /// Kapı açılınca Aile sekmesine geçilir.
+  /// Kapı değişince; üye bekliyorsa reise "seni bekliyor" bildirimi istenir (sınırı sunucu koyar: ulaşmadıysa
+  /// 10 dk, ulaştıysa 6 saatte bir). Uygulama öne gelince de yeniden istenir ([didChangeAppLifecycleState]).
+  void _onGate() {
+    if (GenderGate.waiting.value) unawaited(Repo.requestGenderConfirm());
+    if (mounted && GenderGate.active && _tab != 1) setState(() => _tab = 1);
   }
 
   @override
   void dispose() {
+    GenderGate.pending.removeListener(_onGate);
+    GenderGate.waiting.removeListener(_onGate);
     Pro.changed.removeListener(_onProChanged);
     WidgetsBinding.instance.removeObserver(this);
     if (_events != null) supa.removeChannel(_events!);
@@ -252,14 +269,17 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   /// Aileden biri namaz kılınca / dua gönderince telefona bildirim (uygulama açıkken).
   Future<void> _listenFamily() async {
+    GenderGate.clear(); // havuz okunamazsa (çevrimdışı) ya da havuz yoksa kapı kapalı kalır
     try {
       for (final p in await Repo.myPools()) {
         final ms = await Repo.members(p.id);
         final me = ms.where((x) => x.userId == myId).firstOrNull;
+        GenderGate.update(isReis: p.ownerId == myId, members: ms, myId: myId);
         if (me != null && ms.length > 1) {
-          unawaited(CumaReminder.rememberGender(genderOf(me)));
+          final g = genderOf(me);
+          unawaited(g == null ? CumaReminder.forgetGender() : CumaReminder.rememberGender(g));
           // Aile modunda cinsiyeti reis belirler; bireysel moda dönünce kendisine yeniden sorulsun
-          unawaited(AppSettings.prefs.setBool('askedGender', false));
+          unawaited(AppSettings.prefs.setBool(CumaReminder.kAsked, false));
         }
         final reis = ms.where((x) => x.userId == p.ownerId).firstOrNull;
         for (final m in ms) {
@@ -281,7 +301,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           table: 'pool_events',
           callback: (payload) {
             final r = payload.newRecord;
-            if (r['sender_id'] == myId || !AppSettings.familyAlerts) return;
+            final system = r['event_type'] == 'GENDER_REQUEST'; // zorunlu: ayar kapalıyken de gösterilir (75)
+            if (r['sender_id'] == myId || (!AppSettings.familyAlerts && !system)) return;
             if (r['target_id'] != null && r['target_id'] != myId) return; // başkasına özel dua
             // Arka plandayken bildirimi FCM gösterir; çift bildirim olmasın
             if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
@@ -314,10 +335,13 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                       '${r['message'] == null ? 'A new member' : roleText(r['message'] as String)} joined the family circle.')),
               'PRO_REQUEST' => (t('$who Pro istiyor 🌟', '$who wants Pro 🌟'),
                   t('Aile Pro\'sunu alırsan havuzdaki herkes Pro olur.', 'If you get Family Pro, everyone in the circle becomes Pro.')),
+              'GENDER_REQUEST' => (t('$who seni bekliyor 👤', '$who is waiting for you 👤'),
+                  t('Devam edebilmesi için Aile sekmesinde cinsiyetini ve simgesini teyit et.',
+                      'Confirm their gender and icon on the Family tab so they can continue.')),
               _ => ('', ''),
             };
             if (title.isEmpty) return;
-            Notifications.showFamily((r['id'] as num?)?.toInt() ?? 0, title, body);
+            Notifications.showFamily((r['id'] as num?)?.toInt() ?? 0, title, body, force: system);
           },
         )
         .subscribe();
@@ -335,7 +359,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     return PopScope(
       canPop: _tab == 0,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) setState(() => _tab = 0);
+        if (!didPop && !GenderGate.active) setState(() => _tab = 0);
       },
       child: Scaffold(
         appBar: AppBar(

@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'all_prayed.dart';
 import 'cuma_reminder.dart';
 import 'data_export.dart';
+import 'gender_gate.dart';
 import 'lang.dart';
 import 'local_store.dart';
 import 'log.dart';
@@ -60,12 +61,21 @@ class Repo {
   }
 
   // ---- Üyeler ve yönetim ----
+  static bool _noConfirmCol = false; // sunucuda geçiş 73 yok: teyit sütunu okunmaz
   static Future<List<Member>> members(String poolId) async {
-    final rows = await supa
+    Future<List<Map<String, dynamic>>> read(bool withConfirm) => supa
         .from('pool_members')
-        .select('user_id, role_title, icon, gender, profiles(display_name)')
+        .select('user_id, role_title, icon, gender, ${withConfirm ? 'gender_confirmed_at, ' : ''}profiles(display_name)')
         .eq('pool_id', poolId)
         .order('joined_at');
+    List<Map<String, dynamic>> rows;
+    try {
+      rows = await read(!_noConfirmCol);
+    } on PostgrestException catch (e) {
+      if (_noConfirmCol || e.code != '42703') rethrow; // sütun yok: eski sunucu
+      _noConfirmCol = true;
+      rows = await read(false);
+    }
     final list = rows.map<Member>((r) => Member.fromMap(r)).toList();
     rememberNames(rows.map((r) => (r['profiles'] as Map?)?['display_name'] as String?)); // hata raporunda silinsin
     return list;
@@ -91,7 +101,7 @@ class Repo {
       String? ownerIcon,
       String? memberGender,
       String? ownerGender}) =>
-      supa.rpc('approve_join_with_roles', params: {
+      _rpcConfirm('approve_join_confirmed', 'approve_join_with_roles', {
         'p_request': requestId,
         'p_member_role': memberRole,
         'p_member_icon': memberIcon,
@@ -100,6 +110,27 @@ class Repo {
         'p_member_gender': memberGender,
         'p_owner_gender': ownerGender,
       });
+
+  /// Reisin teyidini bekleyen üye reise bildirim gönderir (geçiş 74; sunucu 6 saatte bire sınırlar, teyitliyse
+  /// hiçbir şey yapmaz). Hata ya da işlev yoksa sessizce geçilir.
+  static Future<void> requestGenderConfirm() async {
+    if (isGuest) return;
+    try {
+      await supa.rpc('request_gender_confirm').timeout(const Duration(seconds: 8));
+    } catch (e) {
+      Log.warn('aile', e);
+    }
+  }
+
+  /// Reisin teyit işlevi (geçiş 73) yoksa eski işlev çağrılır.
+  static Future<void> _rpcConfirm(String fn, String fallback, Map<String, dynamic> params) async {
+    try {
+      await supa.rpc(fn, params: params);
+    } on PostgrestException catch (e) {
+      if (e.code != 'PGRST202' && e.code != '42883') rethrow;
+      await supa.rpc(fallback, params: params);
+    }
+  }
 
   /// Kendi havuzum yoksa otomatik oluşturur (davet kodu hazır gelir).
   static Future<void> ensureMyPool() async {
@@ -124,9 +155,13 @@ class Repo {
     ];
   }
 
-  static Future<void> setMemberRole(String poolId, String userId, String role, String icon, {String? gender}) =>
-      supa.rpc('set_member_role',
-          params: {'p_pool': poolId, 'p_user': userId, 'p_role': role, 'p_icon': icon, 'p_gender': gender});
+  /// Reis ünvan, simge ve cinsiyeti kaydeder; cinsiyet verildiyse açık teyit sayılır (geçiş 73).
+  static Future<void> setMemberRole(String poolId, String userId, String role, String icon, {String? gender}) {
+    final params = {'p_pool': poolId, 'p_user': userId, 'p_role': role, 'p_icon': icon, 'p_gender': gender};
+    return gender == 'f' || gender == 'm'
+        ? _rpcConfirm('confirm_member_gender', 'set_member_role', params)
+        : supa.rpc('set_member_role', params: params);
+  }
 
   /// Reis havuzu tamamen kapatır (üyelik ve olaylar silinir).
   static Future<void> deletePool(String poolId) async {
@@ -148,7 +183,9 @@ class Repo {
     }
   }
 
-  /// Bu kullanıcı "Muaf" işaretleyebilir mi? (erkek ünvan/simgede hayır)
+  /// Bu kullanıcı "Muaf" işaretleyebilir mi? Yalnız cinsiyeti kadın olarak kayıtlıysa: ailede reisin seçimi
+  /// ya da cinsiyet belirten ünvan, bireysel modda kendi beyanı. Simgeden tahmin edilmez; seçilmediyse kapalı
+  /// (kullanıcı kararı, 8 Ara 2026).
   static Future<bool> canExcuse() async {
     if (isGuest) return true;
     try {
@@ -157,7 +194,12 @@ class Repo {
       final ms = await members(pools.first.id).timeout(const Duration(seconds: 6));
       if (ms.length <= 1) return AppSettings.prefs.getString('cuma.myGender') == 'f'; // bireysel mod: kendi beyanı
       final me = ms.where((m) => m.userId == myId).firstOrNull;
-      return me == null || canBeExcused(me.roleTitle, me.icon, me.gender);
+      final g = me == null ? null : genderOf(me);
+      // Ailede cinsiyeti reis belirler: telefondaki kopya (hatırlatmalar, Cuma, çevrimdışı) her okumada güncellenir;
+      // seçilmediyse silinir. Aile dağılınca kişi kendisi seçsin diye "soruldu" bayrağı sıfırlanır.
+      unawaited(g == null ? CumaReminder.forgetGender() : CumaReminder.rememberGender(g));
+      unawaited(AppSettings.prefs.setBool(CumaReminder.kAsked, false));
+      return g == 'f';
     } catch (_) {
       // Çevrimdışı: reisin belirlediği son bilinen cinsiyet (Cuma uyarısı için saklanır).
       // Bilinmiyorsa izin verme: kontrol tamamlanana kadar "Muaf" gizli kalır.
@@ -252,43 +294,119 @@ class Repo {
     }
   }
 
-  /// Muaf haftasının başlangıcını sunucudaki kendi kayıtlarımdan bulur (oturum kapanınca ya da telefon
-  /// değişince hafta kaybolmasın); gönderilmemiş işaretlerim üstüne konur, günler telefona da yazılır. Sunucuya ulaşılamazsa telefondaki
-  /// kayıt geçerli kalır. En fazla yarım saatte bir sorulur. Dönüş: başlangıç değişti mi.
+  /// Muaf haftasının durumunu sunucudaki kendi kaydımla (`muaf_week`) eşitler: telefonda gönderilmemiş
+  /// değişiklik varsa o gönderilir, yoksa sunucudaki durum telefona yazılır (başka telefonda ya da çıkıştan önce
+  /// başlayan / bozulan hafta). Sunucuya ulaşılamazsa ya da tablo henüz yoksa telefondaki kayıt geçerli kalır.
+  /// En fazla yarım saatte bir (gönderilmemiş değişiklik varken 2 dakikada bir) denenir; başarısız deneme de
+  /// sayılır. Dönüş: telefondaki durum sunucudan değişti mi.
+  static const _kMuafDirty = 'muaf.dirty';
   static String? _muafCheckedUid;
   static DateTime? _muafCheckedAt;
-  static Future<bool> syncMuafStart() async {
+  static bool _muafPushing = false;
+  static int _muafGen = 0; // çıkışta artar: süren okuma / gönderim silinmiş durumla iş yapmasın
+  static int _muafPushSeq = 0; // her gönderimde artar: süren okuma bayat cevabı telefona yazmasın
+  static bool _muafWarned = false; // hata kaydı açılış başına bir kez (tablo yokken geçmişi doldurmasın)
+  static Future<bool> syncMuafWeek() async {
     if (isGuest) return false;
     final now = DateTime.now();
+    final uid = myId;
     final at = _muafCheckedAt;
-    if (_muafCheckedUid == myId && at != null && now.difference(at) < const Duration(minutes: 30)) return false;
-    final from = Notifications.dateKey(DateTime(now.year, now.month, now.day - Notifications.muafScanDays + 1));
+    final dirty = AppSettings.prefs.getBool(_kMuafDirty) ?? false;
+    if (_muafCheckedUid == uid && at != null && now.difference(at) < Duration(minutes: dirty ? 2 : 30)) return false;
+    _muafCheckedUid = uid;
+    _muafCheckedAt = now;
+    if (dirty) {
+      await _pushMuafWeek();
+      return false;
+    }
+    final seq = _muafPushSeq, gen = _muafGen;
     try {
-      final rows = await supa
-          .from('daily_prayers')
-          .select('prayer_date, fajr, dhuhr, asr, maghrib, isha')
-          .eq('user_id', myId)
-          .gte('prayer_date', from)
-          .lte('prayer_date', todayStr())
+      final row = await supa
+          .from('muaf_week')
+          .select('start_date, broken_on, pre_marked')
+          .eq('user_id', uid)
+          .maybeSingle()
           .timeout(const Duration(seconds: 8));
-      final days = {
-        for (final r in rows)
-          r['prayer_date'] as String: {for (final k in prayerKeys) k: PrayerStatusX.parse(r[k] as String?)},
-      };
-      _muafCheckedUid = myId;
-      _muafCheckedAt = now;
-      Map<String, PrayerStatus> dayOf(String d) => {...?days[d], ..._pendingFor(d)};
-      // Okunan günler telefona da yazılır: durdurma kuralı (son elle Kıldı / Kılmadı) oturum açılınca ya da
-      // başka telefonda eski günleri de görsün (yoksa durmuş hafta yeniden yazılır)
-      for (final d in days.keys) {
-        await LocalStore.saveDay(d, dayOf(d));
+      // Okuma sürerken hesap değiştiyse ya da bu telefonda işaret konduysa cevap kullanılmaz
+      if (isGuest || myId != uid || seq != _muafPushSeq || gen != _muafGen || (AppSettings.prefs.getBool(_kMuafDirty) ?? false)) {
+        return false;
       }
-      final start = Notifications.muafStartFrom(now, dayOf);
-      final changed = await Notifications.applyServerStart(start, now);
-      if (changed) unawaited(Notifications.reschedule()); // hafta sürüyor: hatırlatmalar susar
+      if (row == null) {
+        // Sunucu 12 günden eski kaydı siler (geçiş 76): telefondaki eski hafta geri gönderilmez, telefondan da silinir
+        final s = DateTime.tryParse(Notifications.muafState().start ?? '');
+        if (s != null && now.difference(s).inDays > muafKeepDays) {
+          await Notifications.applyServerState(null, null, null);
+        } else if (s != null) {
+          await _pushMuafWeek(); // güncellemeden önce başlamış hafta
+        }
+        return false;
+      }
+      final changed =
+          await Notifications.applyServerState(
+              row['start_date'] as String?, row['broken_on'] as String?, row['pre_marked'] as String?);
+      if (changed) unawaited(Notifications.reschedule());
       return changed;
     } catch (e) {
-      Log.warn('muaf haftası', e); // çevrimdışı: telefondaki başlangıç kullanılır
+      _muafWarn(e); // çevrimdışı ya da tablo henüz yok: telefondaki durum kullanılır
+      return false;
+    }
+  }
+
+  static void _muafWarn(Object e) {
+    if (_muafWarned) return;
+    _muafWarned = true;
+    Log.warn('muaf haftası', e);
+  }
+
+  /// Telefondaki Muaf haftası durumunu sunucuya yazar; gönderilemezse işaret kalır, [syncMuafWeek] yeniden dener.
+  /// Gönderimler sıraya girer: süren gönderim bitince durum değiştiyse son hâli yeniden gönderilir (eski durum
+  /// sunucuda yenisinin üstüne yazılmasın).
+  static Future<void> _pushMuafWeek() async {
+    if (isGuest) return;
+    _muafPushSeq++;
+    await AppSettings.prefs.setBool(_kMuafDirty, true);
+    if (_muafPushing) return;
+    _muafPushing = true;
+    try {
+      while (true) {
+        final uid = myId;
+        final gen = _muafGen;
+        final s = Notifications.muafState();
+        await supa.from('muaf_week').upsert({
+          'user_id': uid,
+          'start_date': s.start,
+          'broken_on': s.broken,
+          'pre_marked': s.pre,
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+        }, onConflict: 'user_id').timeout(const Duration(seconds: 10));
+        if (isGuest || myId != uid || gen != _muafGen) break;
+        final cur = Notifications.muafState();
+        if (cur == s) {
+          await AppSettings.prefs.remove(_kMuafDirty);
+          break;
+        }
+      }
+    } catch (e) {
+      _muafWarn(e);
+    } finally {
+      _muafPushing = false;
+    }
+  }
+
+  /// Kendi günümü sunucudan telefona yükler (bekleyen işaretlerim üstte). Okunamadıysa false: çağıran o güne
+  /// otomatik yazmasın (sunucudaki gerçek işaretin üstüne yazılmasın).
+  static Future<bool> loadMyDay(String date) async {
+    if (isGuest) return false;
+    try {
+      final rows = await _dayRows([myId], date).timeout(const Duration(seconds: 8));
+      final m = <String, PrayerStatus>{
+        for (final r in rows)
+          if (r['user_id'] == myId)
+            for (final k in prayerKeys) k: PrayerStatusX.parse(r[k] as String?),
+      };
+      await LocalStore.saveDay(date, {...m, ..._pendingFor(date)});
+      return true;
+    } catch (_) {
       return false;
     }
   }
@@ -315,7 +433,7 @@ class Repo {
     };
   }
 
-  /// Ebeveynin (reis / eşi) 15 yaş altı çocuklarının haftalık yıldızı: çocuk → (yıldız, tam gün, muaf vakit, hediye verildi).
+  /// Ebeveynin (reis / eşi) 15 yaş altı çocuklarının haftalık yıldızı: çocuk → (yıldız, tam gün, muaf vakit (geçiş 69'dan beri hep 0: Muaf gizli), hediye verildi).
   /// Yetki ve hafta kontrolü sunucuda (geçiş 58); günlük ayrıntı gelmez.
   static Future<Map<String, (int, int, int, bool)>> childWeek(String poolId, DateTime weekStart) async {
     final rows = await supa.rpc('child_week_stars', params: {
@@ -334,6 +452,26 @@ class Repo {
   }
 
   /// "Hediye verildi": reis ve eşi için ortak işaret; kart o hafta için kalkar.
+  /// Çocuk kartı (geçiş 71): çocuk → (yıldız, tam gün, Kıldı vakit, işaretli vakit, işaretli gün, hediye verildi).
+  /// Sunucuda 71 yoksa null döner; çağıran eski [childWeek] (sabit yıldız hedefi) ile devam eder.
+  static Future<Map<String, (int, int, int, int, int, bool)>?> childWeekProgress(String poolId, DateTime weekStart) async {
+    final List rows;
+    try {
+      rows = await supa.rpc('child_week_progress', params: {
+        'p_pool': poolId,
+        'p_week_start': DateFormat('yyyy-MM-dd').format(weekStart),
+      }).timeout(const Duration(seconds: 10)) as List;
+    } on PostgrestException catch (e) {
+      if (e.code == 'PGRST202' || e.code == '42883') return null; // işlev yok (geçiş 71 uygulanmamış)
+      rethrow;
+    }
+    int n(Object? v) => (v as num).toInt();
+    return {
+      for (final r in rows.cast<Map<String, dynamic>>())
+        r['child_id'] as String: (n(r['stars']), n(r['full_days']), n(r['prayed']), n(r['marked']), n(r['marked_days']), r['given'] == true),
+    };
+  }
+
   static Future<void> markChildRewardGiven(String poolId, String childId, DateTime weekStart) => supa.rpc(
         'mark_child_reward_given',
         params: {'p_pool': poolId, 'p_child': childId, 'p_week_start': DateFormat('yyyy-MM-dd').format(weekStart)},
@@ -354,23 +492,47 @@ class Repo {
   /// Sunucu bir kaydı kalıcı olarak reddettiğinde artar; ekran "kaydedilemedi" bilgisini gösterir.
   static final rejectNotice = ValueNotifier<int>(0);
 
+  /// Sunucu bir Muaf işaretini kabul etmedi (ailede erkek kayıtlı): telefondaki işaret Bekliyor'a döndü.
+  static final excusedBlocked = ValueNotifier<int>(0);
+
   /// Muaf haftası geri alındı: [from] gününden beri otomatik yazılan Muaf'lar (sunucunun kabul ettiği
-  /// günlerde) Bekliyor'a döner; önceki haftanınkiler kalır. [keep] gününün Muaf'ları kalır ve elle işaret
-  /// sayılır (kullanıcı kararı, 5 Ara 2026: geçmiş gün sıfırlanınca bugünün Muaf'ları silinmez).
-  static Future<void> _undoAutoMuaf(String from, {String? keep}) async {
+  /// günlerde) Bekliyor'a döner; önceki haftanınkiler kalır.
+  static Future<void> _undoAutoMuaf(String from) async {
     final now = DateTime.now();
     for (final slot in Notifications.autoMuafSlots()) {
       final i = slot.indexOf('|');
       final date = slot.substring(0, i), key = slot.substring(i + 1);
-      if (date.compareTo(from) < 0) continue;
-      if (date == keep) {
-        await Notifications.markAutoMuaf(date, key, false);
-        continue;
+      switch (Notifications.muafUndoFor(date,
+          from: from, writable: isPrayerDateWritable(date, now), status: LocalStore.day(date)[key])) {
+        case MuafUndo.skip:
+          break;
+        case MuafUndo.unmark:
+          await Notifications.markAutoMuaf(date, key, false);
+        case MuafUndo.reset:
+          await setPrayer(key: key, status: PrayerStatus.none, date: date); // elle yazım kaydı da siler
       }
-      if (isPrayerDateWritable(date, now) && LocalStore.day(date)[key] == PrayerStatus.excused) {
-        await setPrayer(key: key, status: PrayerStatus.none, date: date); // elle yazım kaydı da siler
-      } else {
-        await Notifications.markAutoMuaf(date, key, false);
+    }
+  }
+
+  /// Hafta bugün bozuldu: bugünün ilk Kıldı/Kılmadı'sından sonraki otomatik Muaf'lar Bekliyor'a döner (11 Ara 2026).
+  static Future<void> _resetOnBreak(String day) async {
+    if (!isPrayerDateWritable(day, DateTime.now())) return;
+    final keys = Notifications.breakResetKeys(day, LocalStore.day(day), Notifications.autoMuafSlots());
+    await Notifications.setBreakResetSlots([for (final k in keys) '$day|$k']);
+    for (final k in keys) {
+      await setPrayer(key: k, status: PrayerStatus.none, date: day); // otomatik kaydı da siler
+    }
+  }
+
+  /// Bugünkü bozulma geri alındı: bozulmayla Bekliyor'a çevrilenler (hâlâ boşsa) yeniden otomatik Muaf yazılır.
+  static Future<void> _restoreOnUnbreak(String day) async {
+    final slots = Notifications.breakResetSlots(day);
+    await Notifications.setBreakResetSlots(const []);
+    if (!isPrayerDateWritable(day, DateTime.now())) return;
+    for (final s in slots) {
+      final k = s.substring(s.indexOf('|') + 1);
+      if ((LocalStore.day(day)[k] ?? PrayerStatus.none) == PrayerStatus.none) {
+        await setPrayer(key: k, status: PrayerStatus.excused, date: day, autoMuaf: true);
       }
     }
   }
@@ -398,25 +560,19 @@ class Repo {
     AllPrayed.onMarked(uid: myId, day: day, today: todayStr(), status: status); // 5 vakit tamam: teşvik
     // Vakit işaretlendi (Kıldı / Kılmadı / Muaf): "kıldın mı?" gitmesin
     if (day == todayStr() && status != PrayerStatus.none) unawaited(Notifications.cancelFollowUp(DateTime.now(), key));
-    // Elle işaret Muaf haftasını başlatabilir, durdurabilir ya da geri alabilir (otomatik yazım değiştirmez)
+    // Bugünün elle işareti Muaf haftasını başlatabilir, bozabilir ya da geri alabilir (otomatik yazım değiştirmez)
     final muaf = autoMuaf ? null : await Notifications.onManualMark(DateTime.parse(day), before, after);
-    // Hafta başladı/bittiyse hemen, bugünün diğer işaretlerinde kısa gecikmeyle hatırlatmalar yeniden kurulur
+    // Hafta başladı/bozuldu/bittiyse hemen, bugünün diğer işaretlerinde kısa gecikmeyle hatırlatmalar yeniden kurulur
     if (muaf?.changed ?? false) {
       unawaited(Notifications.reschedule());
+      unawaited(_pushMuafWeek()); // diğer telefonlar ve çıkış/giriş için sunucuya
     } else if (day == todayStr()) {
       Notifications.rescheduleSoon();
     }
     final undoFrom = muaf?.undoFrom;
-    if (undoFrom != null) {
-      // Geçmiş gün sıfırlandı: bugünün Muaf'ları kalır; bugünde 2 Muaf varsa hafta bugünden yeniden başlar
-      final today = todayStr();
-      await _undoAutoMuaf(undoFrom, keep: day == today ? null : today);
-      final t = LocalStore.day(today);
-      if (day != today && Notifications.muafDay(t)) {
-        await Notifications.onManualMark(DateTime.parse(today), const {}, t);
-        unawaited(Notifications.reschedule());
-      }
-    }
+    if (undoFrom != null) await _undoAutoMuaf(undoFrom); // bugün otomatik yazılanlar Bekliyor'a döner
+    if (muaf?.brokeToday ?? false) await _resetOnBreak(day); // hafta bugün bozuldu: sonraki otomatik Muaf'lar Bekliyor
+    if (muaf?.unbrokeToday ?? false) await _restoreOnUnbreak(day); // bozulma geri alındı: yalnız onlar geri yazılır
     final id = '$day|$key';
     if (day == todayStr()) _pendingAnnounce.add(id);
     // Buluta yazma 20 sn sonra; aile bildirimi yazım sunucuya ulaşınca (syncNow, son duruma göre, tek sefer).
@@ -575,11 +731,18 @@ class Repo {
         continue;
       }
       try {
+        var blocked = false;
         if (o['t'] == 'prayer') {
-          await supa.from('daily_prayers').upsert(
-            {'user_id': uid, 'prayer_date': o['date'], o['key'] as String: o['status']},
-            onConflict: 'user_id,prayer_date',
-          ).timeout(const Duration(seconds: 10));
+          final rows = await supa
+              .from('daily_prayers')
+              .upsert(
+                {'user_id': uid, 'prayer_date': o['date'], o['key'] as String: o['status']},
+                onConflict: 'user_id,prayer_date',
+              )
+              .select(o['key'] as String)
+              .timeout(const Duration(seconds: 10));
+          // Sunucu Muaf'ı sessizce boşa çevirdiyse (ailede erkek kayıtlı) telefon da düzeltilir, kullanıcıya söylenir
+          blocked = o['status'] == 'EXCUSED' && rows.isNotEmpty && rows.first[o['key']] != 'EXCUSED';
         } else if (o['t'] == 'kaza') {
           await _sendLatestKaza(o['type'] as String);
         }
@@ -589,6 +752,13 @@ class Repo {
         if (_stopSync || isGuest || myId != uid) break;
         if (o['t'] == 'prayer') await _markSynced('prayer', uid);
         await LocalStore.removeOp(o);
+        if (blocked) {
+          // Telefonda işaret hâlâ Muaf ise Bekliyor'a döner (aradaki yeni dokunuş ezilmez)
+          final date = o['date'] as String, key = o['key'] as String;
+          final day = LocalStore.day(date);
+          if (day[key] == PrayerStatus.excused) await LocalStore.saveDay(date, {...day, key: PrayerStatus.none});
+          excusedBlocked.value++;
+        }
         i++;
         sent++;
         offline = false;
@@ -807,6 +977,14 @@ class Repo {
   /// [keepPending]: gönderilmemiş kayıtlar bu hesap adına telefonda saklanır, aynı hesapla tekrar
   /// girince gönderilir (hesap silmede false).
   static Future<void> signOut({bool keepPending = true}) async {
+    // Gönderilmemiş Muaf haftası durumu çıkıştan önce bir kez denenir (telefondaki kayıt çıkışta silinir)
+    // Süren gönderim varsa önce bitmesi beklenir (en fazla 10 sn; kendi son durumu yeniden gönderir)
+    for (var t = 0; _muafPushing && t < 100; t++) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    if (!isGuest && (AppSettings.prefs.getBool(_kMuafDirty) ?? false)) await _pushMuafWeek();
+    _muafCheckedAt = null; // yeniden girişte Muaf haftası hemen sunucudan okunsun
+    GenderGate.clear(); // reis kapısı başka hesaba (ya da misafire) kalmasın
     // Süren gönderim önce durdurulur (en fazla 5 sn beklenir), sonra telefondaki veri silinir
     _stopSync = true;
     try {
@@ -821,6 +999,10 @@ class Repo {
       final uid = myId != 'local' ? myId : (LocalStore.owner ?? '');
       final parked = !keepPending || LocalStore.pendingCount == 0 || (uid.isNotEmpty && await LocalStore.parkPending(uid));
       if (!parked) Log.warn('hesap', 'bekleyen kayıtlar saklanamadı; kuyruk telefonda bırakıldı');
+      // Muaf haftası durumu bu hesap adına saklanır (gönderilemediyse aynı hesap girince gönderilir); hesap silmede saklanmaz
+      if (keepPending && uid.isNotEmpty) LocalStore.parkMuaf(uid);
+      // Bundan sonra dönen Muaf okuması / gönderimi, silinen telefondaki durumla iş yapmaz (arada await yok)
+      _muafGen++;
       LocalStore.wipeUserData(keepQueue: !parked);
       await supa.auth.signOut();
     } finally {

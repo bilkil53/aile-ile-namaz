@@ -173,6 +173,7 @@ function text(type: string, who: string, prayer: string | null, message: string,
       case "DUA": return [toMe ? `${who} sent you a dua 🤲` : `${who} sent the family a dua 🤲`, greeting(message, true) || "May Allah accept our worship."];
       case "MEMBER_JOINED": return ["New family member 🤝", `${message ? kin(message, true) : who} joined the family circle.`];
       case "PRO_REQUEST": return [`${who} wants Pro 🌟`, "If you get Family Pro, everyone in the circle becomes Pro."];
+      case "GENDER_REQUEST": return [`${who} is waiting for you 👤`, "Confirm their gender and icon on the Family tab so they can continue."];
       default: return null;
     }
   }
@@ -184,6 +185,8 @@ function text(type: string, who: string, prayer: string | null, message: string,
     case "DUA": return [toMe ? `${who} sana dua gönderdi 🤲` : `${who} aileye dua gönderdi 🤲`, greeting(message, false) || "Allah ibadetlerimizi kabul etsin."];
     case "MEMBER_JOINED": return ["Aile havuzuna katılım 🤝", `${message || who} aile havuzuna katıldı.`];
     case "PRO_REQUEST": return [`${who} Pro istiyor 🌟`, "Aile Pro'sunu alırsan havuzdaki herkes Pro olur."];
+    // Teyit bekleyen üye (geçiş 74): yalnız reise; Muaf geçmez
+    case "GENDER_REQUEST": return [`${who} seni bekliyor 👤`, "Devam edebilmesi için Aile sekmesinde cinsiyetini ve simgesini teyit et."];
     default: return null;
   }
 }
@@ -239,7 +242,13 @@ Deno.serve(async (req) => {
       const until = paidUntil ? new Date(paidUntil) : null;
       const days = until ? Math.ceil((until.getTime() - Date.now()) / 86_400_000) : 0;
       if (!until || days < 1 || days > 7) return Response.json({ skipped: "süre uygun değil" });
-      const { data: devs } = await db.from("devices").select("fcm_token, lang").eq("user_id", renewal_user);
+      // Aile bildirimini kapatan cihaza gitmez (75); sütun yoksa eski davranış (kapalı cihaz zaten kayıtlı değil)
+      const renewDevs = (withFamily: boolean) => {
+        const q = db.from("devices").select("fcm_token, lang").eq("user_id", renewal_user);
+        return withFamily ? q.neq("family_alerts", false) : q;
+      };
+      let { data: devs, error: rdErr } = await renewDevs(true);
+      if (rdErr && rdErr.code === "42703") ({ data: devs } = await renewDevs(false));
       if (!devs?.length) return Response.json({ sent: 0, reason: "cihaz yok" });
       const tk = await accessToken(JSON.parse(saRaw));
       const project = JSON.parse(saRaw).project_id;
@@ -334,9 +343,17 @@ Deno.serve(async (req) => {
     const prefCol = ev.event_type === "PRAYED" || ev.event_type === "ALL_PRAYED" ? "notify_prayer"
       : ev.event_type === "KAZA" ? "notify_kaza"
       : ev.event_type === "DUA" ? "notify_dua" : null;
-    let q = db.from("devices").select("user_id, fcm_token, lock_screen, lang").in("user_id", recipients);
-    if (prefCol) q = q.eq(prefCol, true);
-    const { data: rawDevices, error: devErr } = await q;
+    // Zorunlu sistem bildirimi (geçiş 75): aile bildirimlerini kapatan cihaza da gider; diğerleri family_alerts
+    // kapalı cihaza gitmez. Sütun yoksa (75 uygulanmamış sunucu) eski davranış: kapalı cihaz zaten kayıtlı değil.
+    const SYSTEM = ev.event_type === "GENDER_REQUEST";
+    const devQuery = (withFamily: boolean) => {
+      let q = db.from("devices").select("user_id, fcm_token, lock_screen, lang").in("user_id", recipients);
+      if (prefCol) q = q.eq(prefCol, true);
+      if (withFamily && !SYSTEM) q = q.neq("family_alerts", false);
+      return q;
+    };
+    let { data: rawDevices, error: devErr } = await devQuery(true);
+    if (devErr && devErr.code === "42703") ({ data: rawDevices, error: devErr } = await devQuery(false));
     // Cihaz listesi okunamazsa olay "gönderildi" sayılmasın: tekrar denensin (fail-closed)
     if (devErr) { await finish(false); return Response.json({ error: devErr.message, retry: true }, { status: 500 }); }
     const seen = new Set<string>();
@@ -377,8 +394,9 @@ Deno.serve(async (req) => {
             notification: { title: t[0], body: t[1] },
             android: {
               priority: "HIGH",
-              // Ulaşamazsa 1 saat sonra düşsün: telefon uzun süre kapalı/kayıtsız kalınca eski bildirimler topluca gelmez
-              ttl: "3600s",
+              // Ulaşamazsa 1 saat sonra düşsün: telefon uzun süre kapalı/kayıtsız kalınca eski bildirimler topluca gelmez.
+              // Zorunlu sistem bildirimi 24 saat bekler.
+              ttl: SYSTEM ? "86400s" : "3600s",
               notification: {
                 channel_id: "aile_olaylari",
                 sound: "default",

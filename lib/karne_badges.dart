@@ -18,12 +18,13 @@ String? karneFirstMarkedDay(Map<String, Map<String, PrayerStatus>> data) {
 
 /// Karne puanı (kılınan, toplam). Dönemin her günü 5 vakit sayılır (hafta 7x5, ay 30x5);
 /// bugünün 5 vakti de baştan paydadadır, işaretlenmemiş vakit "kılınmadı" sayılır.
-/// Sayılmayanlar: muaf vakitler. Hiç kaydı olmayan kullanıcıda (misafir, yeni hesap) puan 0/0.
+/// Sayılmayanlar: muaf vakitler ve süren Muaf haftasında bugünün Muaf yazılacak boş vakitleri ([muafToday]). Hiç kaydı olmayan kullanıcıda (misafir, yeni hesap) puan 0/0.
 (int prayed, int total) karneScore(
   Map<String, Map<String, PrayerStatus>> data,
   Iterable<DateTime> days, {
   String? key,
   DateTime? now,
+  Set<String> muafToday = const {},
 }) {
   final first = karneFirstMarkedDay(data);
   if (first == null) return (0, 0);
@@ -35,6 +36,7 @@ String? karneFirstMarkedDay(Map<String, Map<String, PrayerStatus>> data) {
     for (final k in key == null ? prayerKeys : [key]) {
       final s = data[dk]?[k] ?? PrayerStatus.none;
       if (s == PrayerStatus.excused) continue;
+      if (dk == today && s == PrayerStatus.none && muafToday.contains(k)) continue; // süren Muaf haftası
       t++;
       if (s == PrayerStatus.prayed) p++;
     }
@@ -51,14 +53,20 @@ class KarneBadge {
   final List<int>? tiers;
   final bool seasonal; // mübarek gün rozeti (yalnızca o dönem gelince görünür)
   final bool? lastWeek; // haftalık rozette geçen haftanın sonucu (kazanıldı mı)
+  final bool lastWeekMuaf; // geçen haftanın bütün günleri Muaf'tı (hedef 0: ne kazanıldı ne kaçırıldı)
+  final String note; // yalnız Karne ekranında (Muaf notu); tebrik bildirimine girmez, [desc] girer
   final String? period; // haftalık / mübarek gün / dönüş rozetinde dönemin günü: her dönem ayrı duyurulur
   const KarneBadge(this.id, this.emoji, this.title, this.desc, this.value, this.target,
-      {this.tiers, this.seasonal = false, this.lastWeek, this.period});
+      {this.tiers, this.seasonal = false, this.lastWeek, this.lastWeekMuaf = false, this.note = '', this.period});
+
+  /// Muaf vakitler yükümlülük dışıdır (kullanıcı kararı, 9 Ara 2026): hedeften düşer. Bütün günler Muaf'sa
+  /// hedef 0 olur; rozet ne kazanılır ne kaçırılır, yerine "Muaf" notu gösterilir.
+  bool get muaf => tiers == null && target <= 0;
 
   /// Ulaşılan seviye sayısı (seviyesiz rozette 0 ya da 1).
   int get level {
     final t = tiers;
-    if (t == null) return value >= target ? 1 : 0;
+    if (t == null) return !muaf && value >= target ? 1 : 0;
     return t.where((x) => value >= x).length;
   }
 
@@ -89,6 +97,12 @@ class KarneBadges {
   PrayerStatus _st(DateTime d, String k) => data[_f.format(d)]?[k] ?? PrayerStatus.none;
   bool _ok(DateTime d, String k) => _st(d, k) == PrayerStatus.prayed || _st(d, k) == PrayerStatus.excused;
 
+  /// 5 vakti de Muaf olan gün: yükümlülük yok, ne tam ne eksik sayılır, rozet hedeflerinden düşer.
+  /// Muaf vakit herkeste nötrdür (puan, tam gün, rozet hedefi; denetim 9 Ara, bulgu 1): cinsiyeti sonradan değişenin
+  /// eski Muaf kayıtları da ne kılındı ne kılınmadı sayılır. Muaf notu ve görünümü yalnız kadın kayıtlıda ([female]).
+  bool muafDay(DateTime d) => prayerKeys.every((k) => _st(d, k) == PrayerStatus.excused);
+
+  /// Tam gün: Muaf olmayan (yükümlü olunan) vakitlerin hepsi kılındı ve en az biri kılındı.
   bool fullDay(DateTime d) => prayerKeys.every((k) => _ok(d, k)) && prayerKeys.any((k) => _st(d, k) == PrayerStatus.prayed);
 
   DateTime _ago(int i) => today.subtract(Duration(days: i));
@@ -148,11 +162,21 @@ class KarneBadges {
   List<KarneBadge> _weekly(List<DateTime> days, {List<KarneBadge>? prev}) {
     final fajr = days.where((d) => _st(d, 'fajr') == PrayerStatus.prayed).length;
     final full = days.where(fullDay).length;
+    // Muaf günler (sabah rozetinde sabahı Muaf olan günler) hedeften düşer
+    final fajrGoal = 7 - days.where((d) => _st(d, 'fajr') == PrayerStatus.excused).length;
+    final fullGoal = 7 - days.where(muafDay).length;
     bool? last(int i) => prev?[i].earned;
+    bool lastMuaf(int i) => prev?[i].muaf ?? false;
+    // Muaf yalnız kişinin ekranında: açıklama ([desc]) bildirime de girer, Muaf ve düşmüş hedef orada yazılmaz
+    String note(int goal) => female && goal < 7 ? t('🌙 Muaf günler hariç', '🌙 Excused days not counted') : '';
     final p = _f.format(days.first);
     return [
-      KarneBadge('week_fajr', '🌄', t('Sabah Namazı Serisi', 'Fajr Streak'), t('Pazartesiden pazara her gün sabah namazı (7/7)', 'Fajr every day Monday to Sunday (7/7)'), fajr, 7, lastWeek: last(0), period: p),
-      KarneBadge('week_full', '🗓️', t('Namaz Serisi', 'Prayer Streak'), t('Pazartesiden pazara her gün 5 vakit (7/7)', 'All 5 prayers every day Monday to Sunday (7/7)'), full, 7, lastWeek: last(1), period: p),
+      KarneBadge('week_fajr', '🌄', t('Sabah Namazı Serisi', 'Fajr Streak'),
+          t('Pazartesiden pazara her gün sabah namazı', 'Fajr every day Monday to Sunday'),
+          fajr, fajrGoal, lastWeek: last(0), lastWeekMuaf: lastMuaf(0), note: note(fajrGoal), period: p),
+      KarneBadge('week_full', '🗓️', t('Namaz Serisi', 'Prayer Streak'),
+          t('Pazartesiden pazara her gün 5 vakit', 'All 5 prayers every day Monday to Sunday'),
+          full, fullGoal, lastWeek: last(1), lastWeekMuaf: lastMuaf(1), note: note(fullGoal), period: p),
     ];
   }
 
@@ -178,13 +202,16 @@ class KarneBadges {
       final end0 = (bayram ?? ram.add(const Duration(days: 30))).subtract(const Duration(days: 1));
       if (!today.isAfter(end0)) {
         final total = today.difference(ram).inDays + 1;
-        var full = 0;
+        var full = 0, muaf = 0;
         for (var d = ram; !d.isAfter(today); d = d.add(const Duration(days: 1))) {
           if (fullDay(d)) full++;
+          if (muafDay(d)) muaf++;
         }
-        final days = end0.difference(ram).inDays + 1;
+        final span = end0.difference(ram).inDays + 1;
+        final days = span - muaf; // Muaf günler hedeften düşer
         out.add(KarneBadge('ramazan_${ram.year}', '🌙', t('Ramazan Rozeti', 'Ramadan Badge'),
-            t('Ramazan boyunca her gün 5 vakit ($total/$days gün geçti)', 'All 5 prayers every day of Ramadan ($total/$days days passed)'), full, days, seasonal: true));
+            t('Ramazan boyunca her gün 5 vakit ($total/$span gün geçti)', 'All 5 prayers every day of Ramadan ($total/$span days passed)'),
+            full, days, seasonal: true, note: female && muaf > 0 ? t('🌙 Muaf günler hariç', '🌙 Excused days not counted') : ''));
       }
     }
     final kandils = DiniGunler.events
@@ -192,7 +219,8 @@ class KarneBadges {
         .toList();
     if (kandils.isNotEmpty) {
       final got = kandils.where((e) => !e.date.isAfter(today) && fullDay(e.date)).length;
-      out.add(KarneBadge('kandil', '🕯️', t('Kandil Gecesi', 'Kandil Night'), t('Kandil gününde 5 vakit (${kandils.last.gun.name})', 'All 5 prayers on the Kandil day (${kandils.last.gun.name})'), got, 1,
+      final goal = kandils.where((e) => !muafDay(e.date)).isEmpty ? 0 : 1;
+      out.add(KarneBadge('kandil', '🕯️', t('Kandil Gecesi', 'Kandil Night'), t('Kandil gününde 5 vakit (${kandils.last.gun.name})', 'All 5 prayers on the Kandil day (${kandils.last.gun.name})'), got, goal,
           seasonal: true, period: _f.format(kandils.last.date)));
     }
     final bayramlar = DiniGunler.events
@@ -200,7 +228,8 @@ class KarneBadges {
         .toList();
     if (bayramlar.isNotEmpty) {
       final got = bayramlar.where((e) => !e.date.isAfter(today) && _st(e.date, 'fajr') == PrayerStatus.prayed).length;
-      out.add(KarneBadge('bayram', '🎉', t('Bayram Sabahı', 'Eid Morning'), t('Bayram günü sabah namazı', 'Fajr on the day of Eid'), got, 1,
+      final goal = bayramlar.every((e) => _st(e.date, 'fajr') == PrayerStatus.excused) ? 0 : 1;
+      out.add(KarneBadge('bayram', '🎉', t('Bayram Sabahı', 'Eid Morning'), t('Bayram günü sabah namazı', 'Fajr on the day of Eid'), got, goal,
           seasonal: true, period: _f.format(bayramlar.first.date)));
     }
     final uc = _latest('uc_aylar');

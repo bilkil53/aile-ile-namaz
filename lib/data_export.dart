@@ -18,6 +18,7 @@ class DataExport {
     ('profil', 'profiles', 'id, display_name, icon, created_at', 'id', 'id'),
     ('namaz_kayitlari', 'daily_prayers', 'prayer_date, fajr, dhuhr, asr, maghrib, isha', 'user_id', 'prayer_date'),
     ('kaza_sayilari', 'kaza_prayers', 'prayer_type, owed_count, completed_count, updated_at', 'user_id', 'prayer_type'),
+    ('muaf_haftasi', 'muaf_week', 'start_date, broken_on, pre_marked, updated_at', 'user_id', 'user_id'),
     ('aile_uyelikleri', 'pool_members', 'pool_id, role_title, icon, gender, joined_at', 'user_id', 'pool_id'),
     ('katilim_istekleri', 'join_requests', 'id, pool_id, role_title, icon, status, created_at, decided_at', 'user_id', 'id'),
     ('gonderdigim_bildirim_ve_dualar', 'pool_events', 'id, pool_id, event_type, prayer, message, target_id, created_at', 'sender_id', 'id'),

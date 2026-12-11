@@ -17,6 +17,13 @@ import 'settings.dart';
 /// Boş bırakılan / muaf / kılındı işaretli bir Cuma zinciri bozar.
 class CumaReminder {
   static const _kGender = 'cuma.myGender';
+
+  /// Bireysel modda cinsiyet soruldu mu (hesaba bağlı: çıkışta silinir). Ailedeyken sıfırlanır: aile dağılınca
+  /// kişi cinsiyetini kendisi seçer.
+  static const kAsked = 'cuma.asked';
+
+  /// Bireysel modda kişinin kendi seçtiği simge (cinsiyetin ikinci teyidi; yalnız telefonda, çıkışta silinir).
+  static const kIcon = 'cuma.myIcon';
   static const _kSent = 'cuma.sent'; // bildirimi giden Cuma tarihleri
 
   /// Testler için (her metnin İngilizcesi var mı).
@@ -49,6 +56,15 @@ class CumaReminder {
     if (g != 'm' && g != 'f') return;
     if (AppSettings.prefs.getString(_kGender) == g) return;
     await AppSettings.prefs.setString(_kGender, g!);
+    genderChanged.value++;
+    unawaited(Notifications.reschedule());
+  }
+
+  /// Ailede reis cinsiyeti seçmediyse telefondaki eski beyan (bireysel moddan kalan) silinir: cinsiyeti ailede
+  /// reis, bireyselde kişi kendisi seçer (kullanıcı kararı, 9 Ara 2026). Muaf ve hatırlatmalar hemen güncellenir.
+  static Future<void> forgetGender() async {
+    if (AppSettings.prefs.getString(_kGender) == null) return;
+    await AppSettings.prefs.remove(_kGender);
     genderChanged.value++;
     unawaited(Notifications.reschedule());
   }

@@ -21,6 +21,7 @@ void main() {
     'familySnapshot': '{}',
     'childWeek': '{}',
     'cuma.myGender': 'm',
+    'cuma.asked': true,
   };
   const deviceData = <String, Object>{'cityName': 'Ankara', 'pt_2026-11-08': '{}', 'familyAlerts': true};
 
@@ -109,6 +110,35 @@ void main() {
       expect(LocalStore.restoreParked('A'), 1);
       expect(LocalStore.queue().single['t'], 'prayer');
       expect(LocalStore.queue().single.containsKey('pa'), isFalse);
+    });
+
+    test('Muaf haftası durumu çıkışta saklanır, aynı hesap girince geri gelir; başka hesaba geçmez', () async {
+      await start({
+        ...userData,
+        'store.owner': 'A',
+        'muaf.start': '2026-12-08',
+        'muaf.broken': '2026-12-09',
+        'muaf.dirty': true,
+        'muaf.auto': ['2026-12-08|asr'],
+      });
+      LocalStore.parkMuaf('A');
+      LocalStore.wipeUserData();
+      expect(AppSettings.prefs.getString('muaf.start'), isNull);
+      // Başka hesap: A'nın durumu yüklenmez
+      expect(LocalStore.restoreMuaf('B'), isFalse);
+      expect(AppSettings.prefs.getString('muaf.start'), isNull);
+      // Aynı hesap: hepsi geri gelir (gönderilmemiş işareti dahil)
+      expect(LocalStore.restoreMuaf('A'), isTrue);
+      expect(AppSettings.prefs.getString('muaf.start'), '2026-12-08');
+      expect(AppSettings.prefs.getString('muaf.broken'), '2026-12-09');
+      expect(AppSettings.prefs.getBool('muaf.dirty'), isTrue);
+      expect(AppSettings.prefs.getStringList('muaf.auto'), ['2026-12-08|asr']);
+      // Bir kez yüklenir; hesap silmede saklanan durum da silinir
+      expect(LocalStore.restoreMuaf('A'), isFalse);
+      LocalStore.parkMuaf('A');
+      LocalStore.dropParked('A');
+      LocalStore.wipeUserData();
+      expect(LocalStore.restoreMuaf('A'), isFalse);
     });
 
     test('30 günden eski saklanan kayıtlar atılır', () async {

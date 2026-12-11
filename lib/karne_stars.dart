@@ -1,24 +1,7 @@
 import 'models.dart';
 
-/// Çocuk karnesi: yıldız puanı (sunucudaki child_week_stars aynı kuralı uygular, geçiş 58). Karne ile aynı kural: muaf vakit kılınmış sayılır (puan kırmaz),
-/// kılınmayan vakit yıldızı azaltmaz (ceza yok). Vaktinde kılma verisi sunucuda yok, o yüzden bonus yok.
-const starsFullDayBonus = 1;
-
-/// Bir günün yıldızı: kılınan vakit sayısı + (5 vaktin hepsi kılındı/muafsa ve en az biri kılındıysa) bonus.
-int dayStars(Map<String, PrayerStatus>? day) {
-  if (day == null) return 0;
-  var prayed = 0, ok = 0;
-  for (final k in prayerKeys) {
-    final s = day[k] ?? PrayerStatus.none;
-    if (s == PrayerStatus.prayed) prayed++;
-    if (s == PrayerStatus.prayed || s == PrayerStatus.excused) ok++;
-  }
-  return prayed + (ok == prayerKeys.length && prayed > 0 ? starsFullDayBonus : 0);
-}
-
-/// Günlerin toplam yıldızı. [data]: yyyy-MM-dd → vakit durumları.
-int totalStars(Map<String, Map<String, PrayerStatus>> data, Iterable<String> dayKeys) =>
-    dayKeys.fold(0, (a, d) => a + dayStars(data[d]));
+/// Çocuk karnesi yıldızı sunucuda hesaplanır (child_week_stars). Kişinin kendi Karne'sinde Muaf yükümlülük dışıdır
+/// (bkz. karne_badges.dart); eski istemci yıldız hesabı (dayStars) kullanılmadığı için kaldırıldı (9 Ara 2026).
 
 /// Çocuk üye mi: yalnız reisin seçtiği "15 yaş altı" simgesi (ünvan yetmez: yetişkin oğul/kız da olabilir).
 bool isChildMember(String icon) => kidIcons.contains(icon);
@@ -26,8 +9,17 @@ bool isChildMember(String icon) => kidIcons.contains(icon);
 /// 15 yaş altı çocuğun haftalık yıldız hedefi (haftada en çok 7 × 6 = 42; 21 ≈ günde 3 vakit).
 const childWeeklyGoal = 21;
 
-/// Muaf vakitler hedefi kırmaz: hedef, muaf olmayan vakit oranında düşer (35 vakitte [excused] muaf).
-int childGoal(int excused) => (childWeeklyGoal * (35 - excused.clamp(0, 35)) / 35).ceil();
+/// Çocuk kartı hedefi (kullanıcı kararı, 9 Ara 2026; sunucu geçiş 71): haftada işaretlenen vakitlerin (Kıldı +
+/// Kılmadı) en az %60'ı Kıldı ve en az 2 gün işaret. Muaf ebeveyne gösterilmez: işaretsiz vakit gibi hiç sayılmaz,
+/// Muaf'lı haftada da hedef ulaşılabilir kalır. Sunucuda 71 yoksa eski sabit [childWeeklyGoal] yıldız hedefi.
+const childGoalPct = 60;
+const childGoalMinDays = 2;
+
+bool childGoalMet({required int prayed, required int marked, required int days}) =>
+    days >= childGoalMinDays && marked > 0 && prayed * 100 >= childGoalPct * marked;
+
+/// Kılınan oranı (yüzde, aşağı yuvarlanır); işaret yoksa 0.
+int childPct(int prayed, int marked) => marked == 0 ? 0 : prayed * 100 ~/ marked;
 
 /// Ebeveyn karnesindeki çocuk kartının haftası (pazartesi). Kart pazar günü yatsıdan 1 saat sonra
 /// o haftanın (pazartesi–pazar) verisiyle yenilenir ve bir sonraki pazar aynı saate kadar kalır.

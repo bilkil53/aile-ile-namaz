@@ -61,6 +61,50 @@ void main() {
     expect(b(l, 'week_full').value, 1);
   });
 
+  test('Muaf gün (5 vakit Muaf) hedeften düşer: 5 gün Muaf + 2 tam gün = 2/2 kazanılır', () {
+    final data = {
+      for (var i = 0; i < 7; i++) k(mon.add(Duration(days: i))): all(i < 5 ? PrayerStatus.excused : PrayerStatus.prayed),
+    };
+    final l = KarneBadges(data, now: sun, female: true).all();
+    for (final id in ['week_fajr', 'week_full']) {
+      expect(b(l, id).target, 2, reason: id);
+      expect(b(l, id).earned, isTrue, reason: id);
+      expect(b(l, id).muaf, isFalse, reason: id);
+    }
+    // 4 Muaf + 1 boş vakit: tam gün değil, Muaf gün de değil (boş vakit yükümlülükte kalır)
+    final half = all(PrayerStatus.excused)..['isha'] = PrayerStatus.none;
+    final kb = KarneBadges({k(sun): half}, now: sun, female: true);
+    expect(kb.fullDay(sun), isFalse);
+    expect(kb.muafDay(sun), isFalse);
+  });
+
+  test('Bütün hafta Muaf: rozet ne kazanılır ne kaçırılır; geçen hafta Muaf görünür', () {
+    final data = {for (var i = 0; i < 7; i++) k(mon.add(Duration(days: i))): all(PrayerStatus.excused)};
+    final l = KarneBadges(data, now: sun, female: true).all();
+    for (final id in ['week_fajr', 'week_full']) {
+      expect(b(l, id).muaf, isTrue, reason: id);
+      expect(b(l, id).earned, isFalse, reason: id);
+    }
+    final next = KarneBadges(data, now: sun.add(const Duration(days: 1)), female: true).all();
+    for (final id in ['week_fajr', 'week_full']) {
+      expect(b(next, id).lastWeekMuaf, isTrue, reason: id);
+      expect(b(next, id).muaf, isFalse, reason: 'bu hafta $id');
+    }
+    // Kadın kayıtlı olmayan (eski Muaf kayıtları kalmış): Muaf yine nötr (hedeften düşer), Muaf notu yok
+    final male = KarneBadges(data, now: sun).all();
+    for (final id in ['week_fajr', 'week_full']) {
+      expect(b(male, id).target, 0, reason: id);
+      expect(b(male, id).earned, isFalse, reason: id);
+      expect(b(male, id).note, isEmpty, reason: id);
+    }
+    // 5 gün Muaf + 2 tam gün: kadın kayıtlı olmayan da 2/2 kazanır, ama not yok
+    final mix = {for (var i = 0; i < 7; i++) k(mon.add(Duration(days: i))): all(i < 5 ? PrayerStatus.excused : PrayerStatus.prayed)};
+    final m2 = KarneBadges(mix, now: sun).all();
+    expect(b(m2, 'week_full').earned, isTrue);
+    expect(b(m2, 'week_full').note, isEmpty);
+    expect(b(KarneBadges(mix, now: sun, female: true).all(), 'week_full').note, isNotEmpty);
+  });
+
   test('Cuma toplamı üst üste olmasa da sayılır', () {
     // 11, 4 Aralık ve 20 Kasım 2026 Cuma; 27 Kasım boş
     final data = {for (final d in [DateTime(2026, 12, 11), DateTime(2026, 12, 4), DateTime(2026, 11, 20)]) k(d): {'dhuhr': PrayerStatus.prayed}};

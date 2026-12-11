@@ -25,6 +25,7 @@ import '../theme.dart';
 import '../update_checker.dart';
 import '../pro.dart';
 import '../widgets/dini_gun_card.dart';
+import '../widgets/gender_confirm_dialog.dart';
 import '../widgets/pro_lock.dart';
 import 'error_log_screen.dart';
 import 'notify_health_screen.dart';
@@ -620,28 +621,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
   /// Bireysel moddaki kullanıcı (havuzu yok ya da havuzda tek kişi) cinsiyetini kendi seçer: "Muaf" yalnız kadına açılır.
   late final Future<bool> _solo = Repo.isSolo().catchError((_) => false);
 
+  /// Değiştirmek de iki teyitle: cinsiyet ve ona uygun simge (kullanıcı kararı, 9 Ara 2026).
   Future<void> _pickGender() async {
-    final cur = AppSettings.prefs.getString('cuma.myGender');
-    final picked = await showDialog<String>(
-      context: context,
-      builder: (ctx) => SimpleDialog(
-        title: Text(t('Cinsiyetin', 'Your gender'), style: const TextStyle(fontSize: 17)),
-        children: [
-          for (final g in const ['f', 'm'])
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(ctx, g),
-              child: Row(children: [
-                Icon(g == cur ? Icons.radio_button_checked : Icons.radio_button_unchecked, color: AppColors.emerald, size: 20),
-                const SizedBox(width: 12),
-                Expanded(child: Text(g == 'f' ? t('Kadın', 'Female') : t('Erkek', 'Male'), style: const TextStyle(fontSize: 15))),
-              ]),
-            ),
-        ],
-      ),
-    );
-    if (picked == null) return;
-    await CumaReminder.rememberGender(picked);
-    await AppSettings.prefs.setBool('askedGender', true);
+    final r = await GenderConfirmDialog.show(context, mandatory: false);
+    if (r == null) return;
+    await CumaReminder.rememberGender(r.$1);
+    await AppSettings.prefs.setString(CumaReminder.kIcon, r.$2);
+    await AppSettings.prefs.setBool(CumaReminder.kAsked, true);
     if (mounted) setState(() {});
   }
 
@@ -888,9 +874,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   builder: (_, snap) {
                     if (snap.data != true) return const SizedBox.shrink();
                     final g = AppSettings.prefs.getString('cuma.myGender');
+                    final ic = AppSettings.prefs.getString(CumaReminder.kIcon);
                     return Column(children: [
                       _tapRow(t('Cinsiyet', 'Gender'), Icons.person_outline, _pickGender,
-                          sub: g == 'f' ? t('Kadın', 'Female') : g == 'm' ? t('Erkek', 'Male') : t('Seçilmedi', 'Not set')),
+                          sub: '${ic != null ? '$ic ' : ''}${g == 'f' ? t('Kadın', 'Female') : g == 'm' ? t('Erkek', 'Male') : t('Seçilmedi', 'Not set')}'),
                       _divider(),
                     ]);
                   },
@@ -1013,6 +1000,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 await Push.register();
                 setState(() {});
               }),
+              if (!AppSettings.familyAlerts)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  child: Text(
+                      t('Aile Reisine giden "seni bekliyor" bildirimi zorunludur, kapatılamaz.',
+                          'The "waiting for you" notification to the head of family is mandatory and cannot be turned off.'),
+                      style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+                ),
               if (AppSettings.familyAlerts) ...[
                 _subSwitch(t('Namaz kıldı bildirimleri', 'Prayer notifications'), AppSettings.notifyPrayer, 'notifyPrayer'),
                 _subSwitch(t('Kaza namazı bildirimleri', 'Kaza prayer notifications'), AppSettings.notifyKaza, 'notifyKaza'),

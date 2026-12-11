@@ -130,20 +130,250 @@ begin
   if n <> 0 then fails := fails || 'baskasinin_kazasi_gorunuyor; '; else passed := passed + 1; end if;
   reset role;
 
-  -- 5) Erkek üyede "Muaf" kaydedilmez (NONE'a çevrilir)
-  select m.user_id into male from public.pool_members m
-   where m.gender = 'm' or (m.gender is null and m.role_title in ('Aile Reisi','Baba','Oğlu','Babası','Dedesi','Damadı'))
-   limit 1;
-  if male is null then
-    skipped := skipped || 'erkek_muaf(erkek uye yok); ';
-  else
-    perform set_config('request.jwt.claims', json_build_object('sub', male, 'role', 'authenticated')::text, true);
+  -- 5) Ailede erkek kayıtlı üyede "Muaf" kaydedilmez (NONE'a çevrilir); cinsiyeti boş "Aile Reisi" erkek sayılmaz (68).
+  --    u iki üyeli havuzda; kaydı geçici değişir, sonda geri konur (test zaten geri alınır).
+  declare
+    g0 text; r0 text; f0 text; had boolean; td date := (now() at time zone 'Europe/Istanbul')::date;
+  begin
+    select gender, role_title into g0, r0 from public.pool_members where pool_id = p and user_id = u;
+    select fajr into f0 from public.daily_prayers where user_id = u and prayer_date = td;
+    had := found;
+    update public.pool_members set gender = 'm' where pool_id = p and user_id = u;
+    perform set_config('request.jwt.claims', json_build_object('sub', u, 'role', 'authenticated')::text, true);
     set local role authenticated;
-    insert into public.daily_prayers(user_id, prayer_date, fajr) values (male, (now() at time zone 'Europe/Istanbul')::date, 'EXCUSED')
+    insert into public.daily_prayers(user_id, prayer_date, fajr) values (u, td, 'EXCUSED')
       on conflict (user_id, prayer_date) do update set fajr = excluded.fajr;
-    if (select fajr from public.daily_prayers where user_id = male and prayer_date = (now() at time zone 'Europe/Istanbul')::date) <> 'NONE' then
+    if (select fajr from public.daily_prayers where user_id = u and prayer_date = td) <> 'NONE' then
       fails := fails || 'erkek_muaf_kaydedildi; ';
     else passed := passed + 1; end if;
+    reset role;
+    update public.pool_members set gender = null, role_title = 'Aile Reisi' where pool_id = p and user_id = u;
+    perform set_config('request.jwt.claims', json_build_object('sub', u, 'role', 'authenticated')::text, true);
+    set local role authenticated;
+    update public.daily_prayers set fajr = 'EXCUSED' where user_id = u and prayer_date = td;
+    if (select p2.prosrc from pg_proc p2 where p2.oid = 'private.block_male_excused()'::regprocedure) ilike '%Aile Reisi%' then
+      skipped := skipped || 'cinsiyetsiz_reis(gecis 68 yok); ';
+    elsif (select fajr from public.daily_prayers where user_id = u and prayer_date = td) <> 'EXCUSED' then
+      fails := fails || 'cinsiyetsiz_reis_erkek_sayildi; ';
+    else passed := passed + 1; end if;
+    reset role;
+    -- Tek kişilik havuzda (bireysel; aile dağılınca dahil) erkek kaydı Muaf'ı engellemez (68): diğer üyeler geçici
+    -- çıkarılır ve iç blok sonunda geri alınır (sonraki bölümler aileyi görsün)
+    if (select p2.prosrc from pg_proc p2 where p2.oid = 'private.block_male_excused()'::regprocedure) ilike '%Aile Reisi%' then
+      skipped := skipped || 'tek_kisilik_erkek(gecis 68 yok); ';
+    else
+      begin
+        update public.pool_members set gender = 'm', role_title = 'Aile Reisi' where pool_id = p and user_id = u;
+        delete from public.pool_members where pool_id = p and user_id <> u;
+        perform set_config('request.jwt.claims', json_build_object('sub', u, 'role', 'authenticated')::text, true);
+        set local role authenticated;
+        update public.daily_prayers set fajr = 'EXCUSED' where user_id = u and prayer_date = td;
+        if (select fajr from public.daily_prayers where user_id = u and prayer_date = td) <> 'EXCUSED' then
+          fails := fails || 'bireyselde_muaf_silindi; ';
+        else passed := passed + 1; end if;
+        reset role;
+        raise exception using errcode = 'P0099', message = 'geri_al';
+      exception
+        when sqlstate 'P0099' then null; -- üyeler ve kayıt geri gelir (değişkenler kalır)
+        when others then fails := fails || 'tek_kisilik_erkek_kurulamadi(' || sqlstate || '); ';
+      end;
+      reset role;
+    end if;
+    update public.pool_members set gender = g0, role_title = r0 where pool_id = p and user_id = u;
+    -- Sonraki bölümler u'nun bugünkü kaydını eski hâliyle görsün
+    if had then
+      update public.daily_prayers set fajr = f0 where user_id = u and prayer_date = td;
+    else
+      delete from public.daily_prayers where user_id = u and prayer_date = td;
+    end if;
+  end;
+
+  -- 5c) Erkek kayıtlıda eski Muaf kalır, yalnız yeni Muaf engellenir (70): kadınken konan öğle Muaf'ı, erkeğe
+  --     çevrildikten sonra aynı günün akşamı işaretlenince silinmez; yatsıya yeni Muaf NONE olur. Alt işlemde, geri alınır.
+  if (select p2.prosrc from pg_proc p2 where p2.oid = 'private.block_male_excused()'::regprocedure) not ilike '%tg_op%' then
+    skipped := skipped || 'eski_muaf_kalir(gecis 70 yok); ';
+  else
+    declare td5 date := (now() at time zone 'Europe/Istanbul')::date; d5 text; i5 text;
+    begin
+      update public.pool_members set gender = 'f' where pool_id = p and user_id = u;
+      delete from public.daily_prayers where user_id = u and prayer_date = td5;
+      insert into public.daily_prayers(user_id, prayer_date, dhuhr) values (u, td5, 'EXCUSED');
+      update public.pool_members set gender = 'm' where pool_id = p and user_id = u;
+      perform set_config('request.jwt.claims', json_build_object('sub', u, 'role', 'authenticated')::text, true);
+      set local role authenticated;
+      insert into public.daily_prayers(user_id, prayer_date, maghrib) values (u, td5, 'PRAYED')
+        on conflict (user_id, prayer_date) do update set maghrib = excluded.maghrib;
+      insert into public.daily_prayers(user_id, prayer_date, isha) values (u, td5, 'EXCUSED')
+        on conflict (user_id, prayer_date) do update set isha = excluded.isha;
+      select dhuhr, isha into d5, i5 from public.daily_prayers where user_id = u and prayer_date = td5;
+      reset role;
+      if d5 <> 'EXCUSED' then fails := fails || 'eski_muaf_silindi; ';
+      elsif i5 <> 'NONE' then fails := fails || 'erkek_yeni_muaf_kaydedildi; ';
+      else passed := passed + 1; end if;
+      raise exception using errcode = 'P0099', message = 'geri_al';
+    exception
+      when sqlstate 'P0099' then null;
+      when others then fails := fails || 'eski_muaf_kalir_kurulamadi(' || sqlstate || '); ';
+    end;
+    reset role;
+  end if;
+
+  -- 5d) Reisin açık teyidi (73): set_member_role ile cinsiyet/simge değişimi işareti siler; confirm_member_gender yazar;
+  --     yalnız ünvan değişimi korur; işaret doğrudan yazılamaz. Alt işlemde, geri alınır.
+  if to_regprocedure('public.confirm_member_gender(uuid,uuid,text,text,text)') is null then
+    skipped := skipped || 'reis_teyidi(gecis 73 yok); ';
+  else
+    declare ow7 uuid; c7 uuid; a7 timestamptz; b7 timestamptz; d7 timestamptz;
+    begin
+      select owner_id into ow7 from public.pools where id = p;
+      select m.user_id into c7 from public.pool_members m where m.pool_id = p and m.user_id <> ow7 limit 1;
+      perform set_config('request.jwt.claims', json_build_object('sub', ow7, 'role', 'authenticated')::text, true);
+      set local role authenticated;
+      perform public.confirm_member_gender(p, c7, 'Kızı', '🧕🎀', 'f');
+      select gender_confirmed_at into a7 from public.pool_members where pool_id = p and user_id = c7;
+      perform public.set_member_role(p, c7, 'Kızı', '👧🎀', 'f'); -- eski yol: simge değişti
+      select gender_confirmed_at into b7 from public.pool_members where pool_id = p and user_id = c7;
+      perform public.confirm_member_gender(p, c7, 'Kızı', '👧🎀', 'f');
+      perform public.set_member_role(p, c7, 'Eşi', '👧🎀', 'f'); -- yalnız ünvan
+      select gender_confirmed_at into d7 from public.pool_members where pool_id = p and user_id = c7;
+      -- Cinsiyetsiz teyit olmaz; bilinmeyen katılım isteği teyitle onaylanamaz
+      begin perform public.confirm_member_gender(p, c7, 'Kızı', '👧🎀', null); fails := fails || 'bos_cinsiyet_teyit_edildi; ';
+      exception when sqlstate '22023' then passed := passed + 1; end;
+      begin perform public.approve_join_confirmed(gen_random_uuid(), 'Kızı', '👧🎀', null, null, 'f', null);
+        fails := fails || 'bilinmeyen_istek_onaylandi; ';
+      exception when sqlstate 'P0001' then passed := passed + 1; end;
+      reset role;
+      if a7 is null then fails := fails || 'reis_teyidi_yazilmadi; ';
+      elsif b7 is not null then fails := fails || 'eski_yol_teyidi_silmedi; ';
+      elsif d7 is null then fails := fails || 'unvan_degisimi_teyidi_sildi; ';
+      else passed := passed + 1; end if;
+      raise exception using errcode = 'P0099', message = 'geri_al';
+    exception
+      when sqlstate 'P0099' then null;
+      when others then fails := fails || 'reis_teyidi_kurulamadi(' || sqlstate || '); ';
+    end;
+    reset role;
+  end if;
+
+  -- 5e) Teyit bekleyen üye reise bildirim olayı üretir (74): hedef reis, 6 saatte bir; teyitliyse üretmez.
+  if to_regprocedure('public.request_gender_confirm()') is null then
+    skipped := skipped || 'reise_teyit_bildirimi(gecis 74 yok); ';
+  else
+    declare ow8 uuid; c8 uuid; n8 int; t8 uuid; m8 int;
+    begin
+      select owner_id into ow8 from public.pools where id = p;
+      select m.user_id into c8 from public.pool_members m where m.pool_id = p and m.user_id <> ow8 limit 1;
+      delete from public.pool_events where sender_id = c8 and event_type = 'GENDER_REQUEST';
+      update public.pool_members set icon = '👧🎀' where pool_id = p and user_id = c8; -- teyit silinir (73)
+      perform set_config('request.jwt.claims', json_build_object('sub', c8, 'role', 'authenticated')::text, true);
+      set local role authenticated;
+      perform public.request_gender_confirm();
+      perform public.request_gender_confirm(); -- tekrar: sınır
+      reset role;
+      select count(*), max(target_id::text)::uuid into n8, t8 from public.pool_events where sender_id = c8 and event_type = 'GENDER_REQUEST';
+      -- Reis teyit edince yeni olay üretilmez
+      delete from public.pool_events where sender_id = c8 and event_type = 'GENDER_REQUEST';
+      perform set_config('request.jwt.claims', json_build_object('sub', ow8, 'role', 'authenticated')::text, true);
+      set local role authenticated;
+      perform public.confirm_member_gender(p, c8, 'Kızı', '👧🎀', 'f');
+      perform set_config('request.jwt.claims', json_build_object('sub', c8, 'role', 'authenticated')::text, true);
+      perform public.request_gender_confirm();
+      reset role;
+      select count(*) into m8 from public.pool_events where sender_id = c8 and event_type = 'GENDER_REQUEST';
+      if n8 = 1 and t8 = ow8 and m8 = 0 then passed := passed + 1;
+      else fails := fails || 'reise_teyit_bildirimi_yanlis(' || n8 || '/' || m8 || '); '; end if;
+      raise exception using errcode = 'P0099', message = 'geri_al';
+    exception
+      when sqlstate 'P0099' then null;
+      when others then fails := fails || 'reise_teyit_bildirimi_kurulamadi(' || sqlstate || '); ';
+    end;
+    reset role;
+  end if;
+
+  -- 5f) Zorunlu bildirim (75): cihazda family_alerts sütunu var; ulaşmamış "seni bekliyor" olayı 10 dk sonra yinelenir.
+  if to_regprocedure('public.request_gender_confirm()') is null
+     or (select p2.prosrc from pg_proc p2 where p2.oid = to_regprocedure('public.request_gender_confirm()')) not ilike '%push_deliveries%' then
+    skipped := skipped || 'zorunlu_bildirim(gecis 75 yok); ';
+  else
+    declare ow9 uuid; c9 uuid; n9 int;
+    begin
+      if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'devices' and column_name = 'family_alerts') then
+        fails := fails || 'family_alerts_yok; ';
+      end if;
+      select owner_id into ow9 from public.pools where id = p;
+      select m.user_id into c9 from public.pool_members m where m.pool_id = p and m.user_id <> ow9 limit 1;
+      delete from public.pool_events where sender_id = c9 and event_type = 'GENDER_REQUEST';
+      update public.pool_members set icon = '👧🎀' where pool_id = p and user_id = c9;
+      insert into public.pool_events (pool_id, sender_id, event_type, target_id, created_at)
+        values (p, c9, 'GENDER_REQUEST', ow9, now() - interval '11 minutes'); -- ulaşmamış eski olay
+      perform set_config('request.jwt.claims', json_build_object('sub', c9, 'role', 'authenticated')::text, true);
+      set local role authenticated;
+      perform public.request_gender_confirm();
+      reset role;
+      select count(*) into n9 from public.pool_events where sender_id = c9 and event_type = 'GENDER_REQUEST';
+      if n9 = 2 then passed := passed + 1; else fails := fails || 'ulasmayan_bildirim_yinelenmedi(' || n9 || '); '; end if;
+      raise exception using errcode = 'P0099', message = 'geri_al';
+    exception
+      when sqlstate 'P0099' then null;
+      when others then fails := fails || 'zorunlu_bildirim_kurulamadi(' || sqlstate || '); ';
+    end;
+    reset role;
+  end if;
+
+  -- 5g) Muaf haftası kaydı 12 gün (76): eski başlangıç yazılınca boşalır, temizlik siler. Alt işlemde, geri alınır.
+  if to_regprocedure('private.muaf_week_cleanup()') is null then
+    skipped := skipped || 'muaf_saklama(gecis 76 yok); ';
+  else
+    declare s10 date; n10 int;
+    begin
+      delete from public.muaf_week where user_id = u;
+      perform set_config('request.jwt.claims', json_build_object('sub', u, 'role', 'authenticated')::text, true);
+      set local role authenticated;
+      insert into public.muaf_week(user_id, start_date) values (u, (now() at time zone 'Europe/Istanbul')::date - 20);
+      select start_date into s10 from public.muaf_week where user_id = u;
+      reset role;
+      perform private.muaf_week_cleanup();
+      select count(*) into n10 from public.muaf_week where user_id = u;
+      if s10 is not null then fails := fails || 'eski_muaf_haftasi_yazildi; ';
+      elsif n10 <> 0 then fails := fails || 'muaf_haftasi_silinmedi; ';
+      else passed := passed + 1; end if;
+      raise exception using errcode = 'P0099', message = 'geri_al';
+    exception
+      when sqlstate 'P0099' then null;
+      when others then fails := fails || 'muaf_saklama_kurulamadi(' || sqlstate || '); ';
+    end;
+    reset role;
+  end if;
+
+  -- 5b) Reislik devrinde ünvandan gelen cinsiyet korunur (69): cinsiyeti boş "Kızı" reis olunca 'f' kalır.
+  --     Alt işlem içinde yapılır ve geri alınır (havuz sonraki bölümlerde aynı kalsın).
+  if to_regprocedure('private.gender_of_title(text)') is null then
+    skipped := skipped || 'devir_cinsiyet(gecis 69 yok); ';
+  else
+    declare ow5 uuid; c5 uuid; g5 text; i5 text; io5 text;
+    begin
+      select owner_id into ow5 from public.pools where id = p;
+      select m.user_id into c5 from public.pool_members m where m.pool_id = p and m.user_id <> ow5 limit 1;
+      update public.pool_members set role_title = 'Kızı', gender = null, icon = '🧕🎀' where pool_id = p and user_id = c5;
+      update public.pool_members set icon = '👨' where pool_id = p and user_id = ow5;
+      perform set_config('request.jwt.claims', json_build_object('sub', ow5, 'role', 'authenticated')::text, true);
+      set local role authenticated;
+      perform public.transfer_ownership(p, c5);
+      reset role;
+      select gender, icon into g5, i5 from public.pool_members where pool_id = p and user_id = c5;
+      select icon into io5 from public.pool_members where pool_id = p and user_id = ow5;
+      if g5 = 'f' then passed := passed + 1; else fails := fails || 'devirde_cinsiyet_kayboldu; '; end if;
+      -- 72: devirde simge korunur (nötr 🏡 / 👥 yazılmaz)
+      if (select p2.prosrc from pg_proc p2 where p2.oid = 'public.transfer_ownership(uuid,uuid)'::regprocedure) like '%🏡%' then
+        skipped := skipped || 'devir_simge(gecis 72 yok); ';
+      elsif i5 = '🧕🎀' and io5 = '👨' then passed := passed + 1;
+      else fails := fails || 'devirde_simge_ezildi; ';
+      end if;
+      raise exception using errcode = 'P0099', message = 'geri_al';
+    exception
+      when sqlstate 'P0099' then null;
+      when others then fails := fails || 'devir_cinsiyet_kurulamadi(' || sqlstate || '); ';
+    end;
     reset role;
   end if;
 
@@ -299,33 +529,60 @@ begin
     reset role;
   end if;
 
-  -- 10a2) Muaf yalnız kişinin kendisine görünür (60): aile family_day_prayers ile başkasının Muaf'ını boş görür.
-  -- Geçiş 60 uygulanmamış sunucuda atlanır; Muaf'ı sunucunun kabul ettiği (erkek sayılmayan) ikinci üye gerekir.
+  -- 10a2) Muaf yalnız kişinin kendisine görünür (60): aile family_day_prayers ile başkasının Muaf'ını boş görür;
+  -- gizlendikten sonra boş kalan satır hiç dönmez (69). Geçiş 60 uygulanmamış sunucuda atlanır; Muaf'ı sunucunun
+  -- kabul ettiği (erkek sayılmayan; 68 yoksa cinsiyetsiz "Aile Reisi" de erkek) ikinci üye gerekir.
   if to_regprocedure('public.family_day_prayers(date)') is null then
     skipped := skipped || 'muaf_gizli(60 yok); ';
   else
-    select m2.user_id into fem from public.pool_members m2 where m2.pool_id = p and m2.user_id <> u
-       and not (m2.gender = 'm' or (m2.gender is null and m2.role_title in ('Aile Reisi','Baba','Oğlu','Babası','Dedesi','Damadı')))
-     limit 1;
-    if fem is null then
-      skipped := skipped || 'muaf_gizli(kadin uye yok); ';
-    else
-      update public.profiles set acik_riza_at = now(), acik_riza_version = private.riza_version() where id = fem;
-      insert into public.daily_prayers(user_id, prayer_date, fajr) values (fem, (now() at time zone 'Europe/Istanbul')::date, 'EXCUSED')
-        on conflict (user_id, prayer_date) do update set fajr = 'EXCUSED';
-      perform set_config('request.jwt.claims', json_build_object('sub', u, 'role', 'authenticated')::text, true);
-      set local role authenticated;
-      if (select f.fajr from public.family_day_prayers((now() at time zone 'Europe/Istanbul')::date) f where f.user_id = fem) is distinct from 'NONE' then
-        fails := fails || 'aile_muafi_goruyor; ';
-      else passed := passed + 1; end if;
-      reset role;
-      perform set_config('request.jwt.claims', json_build_object('sub', fem, 'role', 'authenticated')::text, true);
-      set local role authenticated;
-      if (select f.fajr from public.family_day_prayers((now() at time zone 'Europe/Istanbul')::date) f where f.user_id = fem) is distinct from 'EXCUSED' then
-        fails := fails || 'kisi_kendi_muafini_goremiyor; ';
-      else passed := passed + 1; end if;
-      reset role;
-    end if;
+    declare
+      v text; fr record; fhad boolean;
+      v68 boolean := (select p2.prosrc from pg_proc p2 where p2.oid = 'private.block_male_excused()'::regprocedure) not ilike '%Aile Reisi%';
+      v69 boolean := (select p2.prosrc from pg_proc p2 where p2.oid = 'public.family_day_prayers(date)'::regprocedure) ilike '%unnest%';
+      td date := (now() at time zone 'Europe/Istanbul')::date;
+    begin
+      select m2.user_id into fem from public.pool_members m2 where m2.pool_id = p and m2.user_id <> u
+         and not (coalesce(m2.gender, '') = 'm' or (m2.gender is null and m2.role_title in ('Baba','Oğlu','Babası','Dedesi','Damadı'))
+                  or (not v68 and m2.gender is null and m2.role_title = 'Aile Reisi'))
+       limit 1;
+      if fem is null then
+        skipped := skipped || 'muaf_gizli(kadin uye yok); ';
+      else
+        update public.profiles set acik_riza_at = now(), acik_riza_version = private.riza_version() where id = fem;
+        select * into fr from public.daily_prayers where user_id = fem and prayer_date = td;
+        fhad := found;
+        -- Günün tamamı Muaf: aile satırı ya hiç görmez (69) ya da hepsini boş görür (60)
+        insert into public.daily_prayers(user_id, prayer_date, fajr, dhuhr, asr, maghrib, isha)
+          values (fem, td, 'EXCUSED', 'EXCUSED', 'EXCUSED', 'EXCUSED', 'EXCUSED')
+          on conflict (user_id, prayer_date) do update
+            set fajr = 'EXCUSED', dhuhr = 'EXCUSED', asr = 'EXCUSED', maghrib = 'EXCUSED', isha = 'EXCUSED';
+        perform set_config('request.jwt.claims', json_build_object('sub', u, 'role', 'authenticated')::text, true);
+        set local role authenticated;
+        select count(*), max(f.fajr) into n, v from public.family_day_prayers(td) f where f.user_id = fem;
+        reset role;
+        if v = 'EXCUSED' then
+          fails := fails || 'aile_muafi_goruyor; ';
+        elsif n > 0 and v69 then
+          fails := fails || 'aile_muaf_satirini_goruyor; ';
+        else
+          passed := passed + 1;
+          if n > 0 then skipped := skipped || 'muaf_satiri_gizli(gecis 69 yok); '; end if;
+        end if;
+        perform set_config('request.jwt.claims', json_build_object('sub', fem, 'role', 'authenticated')::text, true);
+        set local role authenticated;
+        if (select f.fajr from public.family_day_prayers(td) f where f.user_id = fem) is distinct from 'EXCUSED' then
+          fails := fails || 'kisi_kendi_muafini_goremiyor; ';
+        else passed := passed + 1; end if;
+        reset role;
+        -- fem'in bugünkü kaydı eski hâline (sonraki bölümler etkilenmesin)
+        if fhad then
+          update public.daily_prayers set fajr = fr.fajr, dhuhr = fr.dhuhr, asr = fr.asr, maghrib = fr.maghrib, isha = fr.isha
+           where user_id = fem and prayer_date = td;
+        else
+          delete from public.daily_prayers where user_id = fem and prayer_date = td;
+        end if;
+      end if;
+    end;
     perform set_config('request.jwt.claims', '', true);
     set local role anon;
     begin perform public.family_day_prayers(current_date); fails := fails || 'anon_aile_kayitlari_acik; ';
@@ -472,6 +729,54 @@ begin
       set local role authenticated;
       select s.stars, s.given into st, gv from public.child_week_stars(p, wk) s where s.child_id = c;
       if st >= 6 and gv = false then passed := passed + 1; else fails := fails || 'cocuk_karnesi_reis_goremiyor; '; end if;
+      -- Muaf ebeveyne görünmez (69): 3 Kıldı + 2 Muaf günü tam gün sayılmaz, Muaf sayısı 0 döner
+      reset role;
+      if (select p2.prosrc from pg_proc p2 where p2.oid = 'public.child_week_stars(uuid,date)'::regprocedure) ilike '%EXCUSED%' then
+        skipped := skipped || 'cocuk_karnesi_muaf_gizli(gecis 69 yok); ';
+      else
+        -- Haftanın diğer günleri boşaltılır (test sonunda geri alınır): beklenen 6 + 3 = 9 yıldız, 1 tam gün.
+        -- Çocuk kız kayıtlı olur: erkekse tetikleyici Muaf'ı zaten siler ve sınama 69'u kanıtlamaz
+        update public.pool_members set gender = 'f' where pool_id = p and user_id = c;
+        delete from public.daily_prayers where user_id = c and prayer_date between wk + 1 and wk + 6;
+        insert into public.daily_prayers(user_id, prayer_date, fajr, dhuhr, asr, maghrib, isha)
+          values (c, wk + 1, 'PRAYED', 'PRAYED', 'PRAYED', 'EXCUSED', 'EXCUSED')
+          on conflict (user_id, prayer_date) do update
+            set fajr = 'PRAYED', dhuhr = 'PRAYED', asr = 'PRAYED', maghrib = 'EXCUSED', isha = 'EXCUSED';
+        perform set_config('request.jwt.claims', json_build_object('sub', ow, 'role', 'authenticated')::text, true);
+        set local role authenticated;
+        if exists (select 1 from public.child_week_stars(p, wk) s where s.child_id = c and (s.excused <> 0 or s.full_days <> 1 or s.stars <> 9))
+        then fails := fails || 'cocuk_karnesi_muafi_gosteriyor; '; else passed := passed + 1; end if;
+        reset role;
+        delete from public.daily_prayers where user_id = c and prayer_date = wk + 1;
+      end if;
+      -- 8e) Çocuk kartı oranı (71): Muaf işaretli sayılmaz; Kılmadı sayılır. Pzt 3 Kıldı + 2 Muaf, Salı 1 Kıldı + 1 Kılmadı
+      --     → prayed 4, marked 5, marked_days 2. Anon çağıramaz.
+      if to_regprocedure('public.child_week_progress(uuid,date)') is null then
+        skipped := skipped || 'cocuk_karti_oran(gecis 71 yok); ';
+      else
+        declare pr8 int; mk8 int; dy8 int;
+        begin
+          set local role anon;
+          begin perform public.child_week_progress(p, wk); fails := fails || 'anon_cocuk_orani_acik; ';
+          exception when insufficient_privilege then passed := passed + 1; end;
+          reset role;
+          update public.pool_members set gender = 'f' where pool_id = p and user_id = c;
+          delete from public.daily_prayers where user_id = c and prayer_date between wk and wk + 6;
+          insert into public.daily_prayers(user_id, prayer_date, fajr, dhuhr, asr, maghrib, isha)
+            values (c, wk, 'PRAYED', 'PRAYED', 'PRAYED', 'EXCUSED', 'EXCUSED'),
+                   (c, wk + 1, 'PRAYED', 'MISSED', 'NONE', 'NONE', 'NONE');
+          perform set_config('request.jwt.claims', json_build_object('sub', ow, 'role', 'authenticated')::text, true);
+          set local role authenticated;
+          select s.prayed, s.marked, s.marked_days into pr8, mk8, dy8 from public.child_week_progress(p, wk) s where s.child_id = c;
+          reset role;
+          if pr8 = 4 and mk8 = 5 and dy8 = 2 then passed := passed + 1;
+          else fails := fails || 'cocuk_karti_oran_yanlis(' || coalesce(pr8, -1) || '/' || coalesce(mk8, -1) || '/' || coalesce(dy8, -1) || '); ';
+          end if;
+          delete from public.daily_prayers where user_id = c and prayer_date between wk and wk + 6;
+        end;
+      end if;
+      perform set_config('request.jwt.claims', json_build_object('sub', ow, 'role', 'authenticated')::text, true);
+      set local role authenticated;
       perform public.mark_child_reward_given(p, c, wk);
       select s.given into gv from public.child_week_stars(p, wk) s where s.child_id = c;
       if gv then passed := passed + 1; else fails := fails || 'cocuk_hediye_isareti_kalmadi; '; end if;
