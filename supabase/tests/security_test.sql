@@ -324,7 +324,7 @@ begin
   if to_regprocedure('public.confirm_member_gender(uuid,uuid,text,text,text)') is null then
     skipped := skipped || 'reis_teyidi(gecis 73 yok); ';
   else
-    declare ow7 uuid; c7 uuid; a7 timestamptz; b7 timestamptz; d7 timestamptz;
+    declare ow7 uuid; c7 uuid; a7 timestamptz; b7 timestamptz; d7 timestamptz; g7 text;
     begin
       select owner_id into ow7 from public.pools where id = p;
       select m.user_id into c7 from public.pool_members m where m.pool_id = p and m.user_id <> ow7 limit 1;
@@ -346,8 +346,10 @@ begin
         fails := fails || 'bilinmeyen_istek_onaylandi; ';
       exception when sqlstate 'P0001' then passed := passed + 1; end;
       reset role;
+      -- profiles.gender 80 ile gelir: sütun ayrı ifadede, yalnız 82+ okunur (79'da ifade hazırlanırken sütun aranmasın)
+      if v82 then select gender into g7 from public.profiles where id = c7; end if;
       if a7 is null then fails := fails || 'reis_teyidi_yazilmadi; ';
-      elsif v82 and (b7 is null or (select gender from public.profiles where id = c7) is distinct from 'f') then
+      elsif v82 and (b7 is null or g7 is distinct from 'f') then
         fails := fails || 'reis_teyidi_kilitlemedi; '; -- 82: teyit kilitler, simge değişimi teyidi silmez
       elsif not v82 and b7 is not null then fails := fails || 'eski_yol_teyidi_silmedi; ';
       elsif d7 is null then fails := fails || 'unvan_degisimi_teyidi_sildi; ';
