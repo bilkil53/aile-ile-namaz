@@ -107,6 +107,9 @@ class _DiniGunCardState extends State<DiniGunCard> {
       return Column(mainAxisSize: MainAxisSize.min, children: [_special(s), _upcoming(u.$1, share: false)]);
     }
     if (s != null) return _special(s);
+    final y = DiniGunler.kandilYesterday(now);
+    if (y != null && u != null) return Column(mainAxisSize: MainAxisSize.min, children: [_yesterday(y), _upcoming(u.$1)]);
+    if (y != null) return _yesterday(y);
     if (u != null) return _upcoming(u.$1);
     return const SizedBox.shrink();
   }
@@ -250,6 +253,25 @@ class _DiniGunCardState extends State<DiniGunCard> {
             ),
           ),
           if (share) _shareRow(g),
+        ]),
+      ),
+    );
+  }
+
+  /// Kandilin ertesi günü: sade bilgi kartı (paylaşma düğmesi yok).
+  Widget _yesterday(DiniGun g) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(color: AppColors.card, borderRadius: BorderRadius.circular(16)),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(g.emoji, style: const TextStyle(fontSize: 22)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(t('Dün akşam ${g.nameTr} idi', 'Last night was ${g.nameEn}'),
+                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppColors.onCard)),
+          ),
         ]),
       ),
     );

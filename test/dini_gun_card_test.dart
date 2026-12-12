@@ -74,4 +74,14 @@ void main() {
     expect(find.textContaining('Miraç Kandili'), findsWidgets);
     expect(find.text('Anlamı ve önemi'), findsOneWidget);
   });
+
+  testWidgets('Kandilin ertesi günü: "Dün akşam … idi" kartı', (t) async {
+    await show(t, [DiniGunEvent(gun('regaib'), plus(-1))]);
+    expect(find.text('Dün akşam Regaib Kandili idi'), findsOneWidget);
+  });
+
+  testWidgets('Kandilden iki gün sonra kart yok', (t) async {
+    await show(t, [DiniGunEvent(gun('regaib'), plus(-2))]);
+    expect(find.textContaining('Regaib'), findsNothing);
+  });
 }

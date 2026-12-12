@@ -22,6 +22,7 @@ import '../gender_gate.dart';
 import '../settings.dart';
 import '../theme.dart';
 import '../widgets/danger_box.dart';
+import '../widgets/gender_lock_confirm.dart';
 import '../widgets/login_required.dart';
 import '../widgets/pro_lock.dart';
 import '../widgets/prayer_icon.dart';
@@ -660,6 +661,23 @@ class _FamilyScreenState extends State<FamilyScreen> {
     final me = _members.where((m) => m.userId == myId).firstOrNull;
     // Reisin kendi kaydı zaten iki teyitliyse yeniden sorulmaz
     final askOwner = me == null || !memberGenderOk(me);
+    // Reisin cinsiyeti seçilmişse kilitli (geçiş 86): yeniden seçtirilmez
+    String? ownerLocked = me?.reisConfirmed == true ? me?.gender : null;
+    if (ownerLocked == null) {
+      try {
+        ownerLocked = await Repo.serverGender();
+      } catch (_) {}
+    }
+    // Katılan kişinin kendi seçtiği cinsiyet (geçiş 83): önceden seçili gelir, reis onaylar ya da düzeltir (84)
+    final ({String? gender, bool locked}) joinG;
+    try {
+      joinG = await Repo.joinRequestGender(r.id);
+    } catch (_) {
+      _toast(t('Bağlantı yok: katılım isteği şimdi onaylanamıyor. Yeniden dene.',
+          'No connection: the join request cannot be approved now. Try again.'));
+      return;
+    }
+    if (!mounted) return;
     final res = await showDialog<_TitleResult>(
       context: context,
       builder: (_) => _TitleDialog(
@@ -669,6 +687,10 @@ class _FamilyScreenState extends State<FamilyScreen> {
         initialIcon: '',
         confirm: t('Onayla & Havuza Ekle', 'Approve & Add to Circle'),
         askOwner: askOwner,
+        ownerLockedGender: ownerLocked,
+        // Reis onaylıysa (başka ailede onaylanmış) kilitli; değilse kişinin seçimi önceden seçili, reis bir kez düzeltebilir
+        lockedGender: joinG.locked ? joinG.gender : null,
+        suggestedGender: joinG.locked ? null : joinG.gender,
         initialOwner: ownerTitles.containsKey(_myRole) ? _myRole : 'Aile Reisi',
       ),
     );
@@ -720,6 +742,8 @@ class _FamilyScreenState extends State<FamilyScreen> {
           final res = await showDialog<_TitleResult>(
             context: context,
             builder: (_) => _TitleDialog(
+              lockedGender: m.reisConfirmed == true ? m.gender : null,
+              suggestedGender: m.reisConfirmed == true ? null : m.gender, // reis bir kez düzeltebilir
               title: m.name.isNotEmpty ? m.name : _label(m),
               subtitle: t('Sana göre unvanı ve simgesi:', 'Their title (relative to you) and icon:'),
               initialTitle: m.roleTitle,
@@ -735,6 +759,7 @@ class _FamilyScreenState extends State<FamilyScreen> {
           final res = await showDialog<(String, String, String)>(
             context: context,
             builder: (_) => _OwnerDialog(
+              lockedGender: m.gender, // reisin kendi cinsiyeti seçildiyse kilitli (geçiş 86)
               initialOwner: ownerTitles.containsKey(m.roleTitle) ? m.roleTitle : 'Aile Reisi',
             ),
           );
@@ -1598,7 +1623,15 @@ class _TitleDialog extends StatefulWidget {
   final String confirm;
   final bool askOwner;
   final String initialOwner;
+  /// Kilitli cinsiyet (geçiş 82): verilirse seçilmez, salt okunur gösterilir.
+  final String? lockedGender;
+  final String? ownerLockedGender;
+  /// Kişinin kendi seçtiği (kilitsiz) cinsiyet: önceden seçili gelir, reis onaylar ya da düzeltir (geçiş 84).
+  final String? suggestedGender;
   const _TitleDialog({
+    this.lockedGender,
+    this.ownerLockedGender,
+    this.suggestedGender,
     required this.title,
     required this.subtitle,
     required this.initialTitle,
@@ -1614,10 +1647,13 @@ class _TitleDialog extends StatefulWidget {
 
 class _TitleDialogState extends State<_TitleDialog> {
   late String _title = widget.initialTitle;
-  late String? _icon = genderOfIcon(widget.initialIcon) == null ? null : widget.initialIcon;
+  late String? _icon = genderOfIcon(widget.initialIcon) == null ||
+          (_gender != null && genderOfIcon(widget.initialIcon) != _gender)
+      ? null
+      : widget.initialIcon;
   late String _owner = widget.initialOwner;
-  String? _gender; // açıkça seçilir
-  String? _ownerGender; // açıkça seçilir
+  late String? _gender = widget.lockedGender ?? widget.suggestedGender; // kilitliyse sabit
+  late String? _ownerGender = widget.ownerLockedGender; // kilitliyse sabit
   String? _ownerIcon;
 
   late final _ctrl =
@@ -1673,6 +1709,9 @@ class _TitleDialogState extends State<_TitleDialog> {
               ]),
               const SizedBox(height: 8),
               Text(t('Senin cinsiyetin (zorunlu)', 'Your gender (required)'), style: const TextStyle(fontWeight: FontWeight.bold)),
+              if (widget.ownerLockedGender != null)
+                lockedGenderRow(widget.ownerLockedGender!)
+              else
               _GenderChips(
                   value: _ownerGender,
                   onChanged: (g) => setState(() {
@@ -1693,6 +1732,9 @@ class _TitleDialogState extends State<_TitleDialog> {
             Text(t('Cinsiyeti (zorunlu)', 'Gender (required)'), style: const TextStyle(fontWeight: FontWeight.bold)),
             Text(t('"Muaf" yalnız kadın ve kız çocuğuna açılır.', '"Excused" is only available for women and girls.'),
                 style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+            if (widget.lockedGender != null)
+              lockedGenderRow(widget.lockedGender!)
+            else
             _GenderChips(
                 value: _gender,
                 onChanged: (g) => setState(() {
@@ -1738,10 +1780,24 @@ class _TitleDialogState extends State<_TitleDialog> {
         FilledButton(
           onPressed: !_memberOk || !_ownerOk
               ? null
-              : () => Navigator.pop(
-                  context,
-                  _TitleResult(custom.isNotEmpty ? custom : _title, _icon!, widget.askOwner ? _owner : null, _gender,
-                      widget.askOwner ? _ownerGender : null, widget.askOwner ? _ownerIcon : null)),
+              : () async {
+                  // Yeni seçilen cinsiyet ikinci kez teyit edilir: sonradan değiştirilemez (12 Ara 2026)
+                  if (widget.askOwner &&
+                      widget.ownerLockedGender == null &&
+                      !await confirmGenderLock(context, _ownerGender!)) {
+                    return;
+                  }
+                  if (!context.mounted) return;
+                  if (widget.lockedGender == null &&
+                      !await confirmGenderLock(context, _gender!, whose: titleFor(_effTitle, viewerIsReis: true))) {
+                    return;
+                  }
+                  if (!context.mounted) return;
+                  Navigator.pop(
+                      context,
+                      _TitleResult(custom.isNotEmpty ? custom : _title, _icon!, widget.askOwner ? _owner : null, _gender,
+                          widget.askOwner ? _ownerGender : null, widget.askOwner ? _ownerIcon : null));
+                },
           child: Text(widget.confirm),
         ),
       ],
@@ -1770,7 +1826,8 @@ class _GenderChips extends StatelessWidget {
 /// seçilir, simge ona uygun olmalı. Dönüş: (ünvan, cinsiyet, simge).
 class _OwnerDialog extends StatefulWidget {
   final String initialOwner;
-  const _OwnerDialog({required this.initialOwner});
+  final String? lockedGender; // geçiş 82: kilitliyse seçilmez
+  const _OwnerDialog({required this.initialOwner, this.lockedGender});
 
   @override
   State<_OwnerDialog> createState() => _OwnerDialogState();
@@ -1778,7 +1835,7 @@ class _OwnerDialog extends StatefulWidget {
 
 class _OwnerDialogState extends State<_OwnerDialog> {
   late String _owner = widget.initialOwner;
-  String? _gender;
+  late String? _gender = widget.lockedGender;
   String? _icon;
 
   bool get _ok => genderConfirmed(gender: _gender, icon: _icon ?? '', title: _owner);
@@ -1800,6 +1857,9 @@ class _OwnerDialogState extends State<_OwnerDialog> {
             Text(t('Cinsiyetin (zorunlu)', 'Your gender (required)'), style: const TextStyle(fontWeight: FontWeight.bold)),
             Text(t('"Muaf" yalnız kadına açılır.', '"Excused" is only available for women.'),
                 style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+            if (widget.lockedGender != null)
+              lockedGenderRow(widget.lockedGender!)
+            else
             _GenderChips(
                 value: _gender,
                 onChanged: (g) => setState(() {
@@ -1823,7 +1883,12 @@ class _OwnerDialogState extends State<_OwnerDialog> {
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: Text(t('Vazgeç', 'Cancel'))),
           FilledButton(
-            onPressed: _ok ? () => Navigator.pop(context, (_owner, _gender!, _icon!)) : null,
+            onPressed: _ok
+                ? () async {
+                    if (widget.lockedGender == null && !await confirmGenderLock(context, _gender!)) return;
+                    if (context.mounted) Navigator.pop(context, (_owner, _gender!, _icon!));
+                  }
+                : null,
             child: Text(t('Kaydet', 'Save')),
           ),
         ],

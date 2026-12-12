@@ -26,15 +26,34 @@ void main() {
     const e = PrayerStatus.excused, p = PrayerStatus.prayed, m = PrayerStatus.missed, n = PrayerStatus.none;
     final d4 = DateTime(2026, 12, 4);
 
-    test('günde 2 Muaf (yan yana olması gerekmez); hafta o gün dahil 5 gün', () {
+    test('günde 2 Muaf (yan yana olması gerekmez); hafta o gün dahil 7 gün', () {
       expect(Notifications.muafDay({}), isFalse);
       expect(Notifications.muafDay({'fajr': e, 'dhuhr': p, 'asr': m}), isFalse);
       expect(Notifications.muafDay({'fajr': e, 'asr': e}), isTrue);
       expect(Notifications.inMuafWeek(d4, d4), isTrue);
-      expect(Notifications.inMuafWeek(DateTime(2026, 12, 8), d4), isTrue); // 5. gün
-      expect(Notifications.inMuafWeek(DateTime(2026, 12, 9), d4), isFalse); // 6. gün
+      expect(Notifications.inMuafWeek(DateTime(2026, 12, 10), d4), isTrue); // 7. gün
+      expect(Notifications.inMuafWeek(DateTime(2026, 12, 11), d4), isFalse); // 8. gün
       expect(Notifications.inMuafWeek(DateTime(2026, 12, 3), d4), isFalse);
       expect(Notifications.inMuafWeek(d4, null), isFalse);
+    });
+
+    test('eski sürümden kalan hafta 5 gün; yeni başlayan 7 gün; demoda işaretlenmez; bir kez', () async {
+      SharedPreferences.setMockInitialValues({'muaf.start': '2026-12-04'});
+      await AppSettings.init();
+      await Notifications.markLegacyMuafWeek(demo: false);
+      expect(Notifications.inMuafWeek(DateTime(2026, 12, 8), d4), isTrue); // 5. gün
+      expect(Notifications.inMuafWeek(DateTime(2026, 12, 9), d4), isFalse); // 6. gün: eski hafta bitti
+      final next = DateTime(2026, 12, 20);
+      expect(Notifications.inMuafWeek(DateTime(2026, 12, 26), next), isTrue); // yeni hafta 7. gün
+      await AppSettings.prefs.setString('muaf.start', '2026-12-20');
+      await Notifications.markLegacyMuafWeek(demo: false); // ikinci açılış: yeniden işaretlemez
+      expect(Notifications.muafDaysFor(next), 7);
+      SharedPreferences.setMockInitialValues({'muaf.start': '2026-12-04'});
+      await AppSettings.init();
+      await Notifications.markLegacyMuafWeek(demo: true);
+      expect(Notifications.muafDaysFor(d4), 7);
+      SharedPreferences.setMockInitialValues({});
+      await AppSettings.init();
     });
 
     final d6 = DateTime(2026, 12, 6);
@@ -106,8 +125,8 @@ void main() {
       // hafta sürüyor: önceki 2 gün ve bugün
       expect(Notifications.muafFillDays(start: st, broken: null, now: DateTime(2026, 12, 8, 10)),
           [DateTime(2026, 12, 6), DateTime(2026, 12, 7), DateTime(2026, 12, 8)]);
-      // hafta 8'inde bitti, 10'unda açıldı: yalnız haftanın son günü (8); 9 ve 10 hafta dışı
-      expect(Notifications.muafFillDays(start: st, broken: null, now: DateTime(2026, 12, 10)), [DateTime(2026, 12, 8)]);
+      // hafta 10'unda bitti (7 gün), 12'sinde açıldı: yalnız haftanın son günü (10); 11 ve 12 hafta dışı
+      expect(Notifications.muafFillDays(start: st, broken: null, now: DateTime(2026, 12, 12)), [DateTime(2026, 12, 10)]);
       // 7'sinde bozuldu: yalnız 6; bugün ve bozulma günü yazılmaz
       expect(Notifications.muafFillDays(start: st, broken: DateTime(2026, 12, 7), now: DateTime(2026, 12, 8)), [DateTime(2026, 12, 6)]);
       // başlangıç günü bugün
@@ -140,8 +159,8 @@ void main() {
       expect(out.containsKey('2026-12-07'), isFalse); // bozulma günü dolmaz
       expect(data.containsKey('2026-12-05'), isFalse); // asıl veri değişmez
       // bugün dolmaz (bugünü muafToday yönetir)
-      final o2 = Notifications.muafFillForKarne({}, start: st, broken: null, today: DateTime(2026, 12, 5, 9));
-      expect(o2.keys, ['2026-12-04']);
+      final o2 = Notifications.muafFillForKarne({}, start: st, broken: null, today: DateTime(2026, 12, 6, 9));
+      expect(o2.keys, ['2026-12-05']); // başlangıç gününde Muaf kalmadıysa o gün dolmaz (12 Ara 2026)
       expect(Notifications.muafFillForKarne(data, start: null, broken: null, today: st), same(data));
     });
 
@@ -174,6 +193,21 @@ void main() {
       expect(Notifications.autoMuafKeys({'dhuhr': e, 'maghrib': e}, startDay: true, arrived: all), ['asr', 'isha']);
       expect(Notifications.autoMuafKeys({'dhuhr': e, 'asr': e}, startDay: false, arrived: all), ['fajr', 'maghrib', 'isha']);
       expect(Notifications.autoMuafKeys({'fajr': p}, startDay: false, arrived: (k) => k != 'isha'), ['dhuhr', 'asr', 'maghrib']);
+      // Başlangıç gününde hiç Muaf kalmadıysa o güne yazılmaz (12 Ara 2026)
+      expect(Notifications.autoMuafKeys({'fajr': p}, startDay: true, arrived: all), isEmpty);
+      expect(Notifications.autoMuafKeys({}, startDay: true, arrived: all), isEmpty);
+    });
+
+    test('bekleyen bozulma: işaretin gününe göre karar; önceden işaretliler ve bitmiş hafta sayılmaz', () {
+      final s0 = DateTime(2026, 12, 4), d5 = DateTime(2026, 12, 5);
+      bool holds(DateTime day, Map<String, PrayerStatus> marks, {DateTime? broken, Set<String> pre = const {}}) =>
+          Notifications.pendingBreakHolds(start: s0, broken: broken, pre: pre, day: day, marks: marks);
+      expect(holds(d5, {'fajr': p, 'dhuhr': m}), isTrue);
+      expect(holds(d5, {'fajr': p, 'dhuhr': e}), isFalse); // 1 dk içinde Muaf'a çevrildi
+      expect(holds(s0, {'fajr': p, 'dhuhr': p, 'asr': e, 'maghrib': e}, pre: {'fajr', 'dhuhr'}), isFalse);
+      expect(holds(d5, {'fajr': p, 'dhuhr': m}, broken: d5), isFalse); // zaten bozulmuş
+      expect(holds(DateTime(2026, 12, 11), {'fajr': p, 'dhuhr': m}), isFalse); // hafta bitti (7 gün)
+      expect(Notifications.pendingBreakHolds(start: null, broken: null, pre: const {}, day: d5, marks: {'fajr': p, 'dhuhr': m}), isFalse);
     });
 
     test('geri alınıp yeniden başlayan hafta: başlangıç döner, ekran sayacı her değişimde artar', () async {
@@ -220,7 +254,13 @@ void main() {
       expect((await Notifications.onManualMark(today, {}, {'fajr': p})).changed, isFalse);
       expect(Notifications.muafAhead(), isTrue);
       final broke = await Notifications.onManualMark(today, {'fajr': p}, {'fajr': p, 'dhuhr': m});
-      expect((broke.changed, broke.undoFrom), (true, null));
+      // Bozulma 1 dk bekler (12 Ara 2026): bu sırada hafta sürer
+      expect((broke.changed, broke.undoFrom, broke.pendingBreak), (false, null, true));
+      expect(Notifications.muafStart(), yest);
+      expect(Notifications.breakPending()?.day, today);
+      // 1 dk dolunca işaretler hâlâ bozuyor: hafta bozulur
+      expect(await Notifications.resolvePendingBreak(today, {'fajr': p, 'dhuhr': m}), isTrue);
+      expect(Notifications.breakPending(), isNull);
       expect(Notifications.muafEpoch, e0); // bozulma "otomatik yazıldı" listesini sıfırlamaz
       expect(Notifications.muafStart(), isNull);
       expect(Notifications.muafAhead(), isFalse);
@@ -228,8 +268,14 @@ void main() {
       // ikinci işaret Muaf'a çevrildi: hafta sürer
       expect((await Notifications.onManualMark(today, {'fajr': p, 'dhuhr': m}, {'fajr': p, 'dhuhr': e})).changed, isTrue);
       expect(Notifications.muafStart(), yest);
+      // bozacak işaret 1 dk içinde Muaf'a çevrildi: hafta hiç bozulmaz
+      expect((await Notifications.onManualMark(today, {'fajr': p, 'dhuhr': e}, {'fajr': p, 'dhuhr': p})).pendingBreak, isTrue);
+      expect(Notifications.muafStart(), yest);
+      expect(await Notifications.resolvePendingBreak(today, {'fajr': p, 'dhuhr': e}), isFalse);
+      expect(Notifications.muafStart(), yest);
       // yeniden bozulur, sonra bugün 2 elle Muaf: hafta bugünden başlar
-      await Notifications.onManualMark(today, {'fajr': p}, {'fajr': p, 'dhuhr': p});
+      await Notifications.onManualMark(today, {'fajr': p, 'dhuhr': e}, {'fajr': p, 'dhuhr': p});
+      expect(await Notifications.resolvePendingBreak(today, {'fajr': p, 'dhuhr': p}), isTrue);
       expect(Notifications.muafStart(), isNull);
       await Notifications.onManualMark(today, {'fajr': p, 'dhuhr': p, 'asr': e}, {'fajr': p, 'dhuhr': p, 'asr': e, 'maghrib': e});
       expect(Notifications.muafStart(), today);

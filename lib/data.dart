@@ -132,6 +132,49 @@ class Repo {
     }
   }
 
+  /// Tek başına kullanan kişinin sunucudaki cinsiyeti ('f' / 'm'; seçilmediyse null). Cinsiyetin kaynağı sunucu
+  /// (kullanıcı kararı, 12 Ara 2026; geçiş 80); telefondaki kopya yalnız çevrimdışı için. Sunucu işlevi yoksa
+  /// (geçiş 80 uygulanmamış) [GenderUnsupported] fırlatır: o zaman telefondaki beyan geçerli kalır.
+  static Future<String?> serverGender() async {
+    try {
+      final r = await supa.rpc('my_gender').timeout(const Duration(seconds: 6));
+      return r == 'f' || r == 'm' ? r as String : null;
+    } on PostgrestException catch (e) {
+      if (e.code == 'PGRST202' || e.code == '42883') throw const GenderUnsupported();
+      rethrow;
+    }
+  }
+
+  /// Kendi cinsiyetini sunucuya yazar (tek başına kullanan kişi). Sunucu işlevi yoksa sessizce geçer.
+  static Future<void> setServerGender(String g) async {
+    try {
+      await supa.rpc('set_my_gender', params: {'p_gender': g}).timeout(const Duration(seconds: 8));
+    } on PostgrestException catch (e) {
+      if (e.code != 'PGRST202' && e.code != '42883') rethrow;
+    }
+  }
+
+  /// Katılım isteğindeki kişinin kilitli cinsiyeti (yalnız havuz sahibi; geçiş 83). Kilitli değilse ya da sunucu
+  /// işlevi yoksa null. Bağlantı hatasında fırlatır (onay durdurulur: reis kilitli cinsiyetin üzerine seçmesin).
+  static Future<({String? gender, bool locked})> joinRequestGender(String requestId) async {
+    try {
+      // 86: kişinin seçimi ve reis onaylı (kilitli, düzeltilemez) olup olmadığı
+      final rows = await supa.rpc('join_request_gender_info', params: {'p_request': requestId}).timeout(const Duration(seconds: 6));
+      final r = (rows as List).isEmpty ? null : rows.first as Map;
+      final g = r?['gender'];
+      return (gender: g == 'f' || g == 'm' ? g as String : null, locked: r?['reis_locked'] == true);
+    } on PostgrestException catch (e) {
+      if (e.code != 'PGRST202' && e.code != '42883') rethrow;
+    }
+    try {
+      final r = await supa.rpc('join_request_gender', params: {'p_request': requestId}).timeout(const Duration(seconds: 6));
+      return (gender: r == 'f' || r == 'm' ? r as String : null, locked: false);
+    } on PostgrestException catch (e) {
+      if (e.code == 'PGRST202' || e.code == '42883') return (gender: null, locked: false);
+      rethrow;
+    }
+  }
+
   /// Kendi havuzum yoksa otomatik oluşturur (davet kodu hazır gelir).
   static Future<void> ensureMyPool() async {
     invalidatePools();
@@ -190,9 +233,9 @@ class Repo {
     if (isGuest) return true;
     try {
       final pools = await myPools().timeout(const Duration(seconds: 6));
-      if (pools.isEmpty) return AppSettings.prefs.getString('cuma.myGender') == 'f'; // bireysel: kendi beyanı
+      if (pools.isEmpty) return await _soloCanExcuse(); // bireysel: sunucudaki kendi seçimi
       final ms = await members(pools.first.id).timeout(const Duration(seconds: 6));
-      if (ms.length <= 1) return AppSettings.prefs.getString('cuma.myGender') == 'f'; // bireysel mod: kendi beyanı
+      if (ms.length <= 1) return await _soloCanExcuse(); // bireysel mod: sunucudaki kendi seçimi
       final me = ms.where((m) => m.userId == myId).firstOrNull;
       final g = me == null ? null : genderOf(me);
       // Ailede cinsiyeti reis belirler: telefondaki kopya (hatırlatmalar, Cuma, çevrimdışı) her okumada güncellenir;
@@ -203,6 +246,20 @@ class Repo {
     } catch (_) {
       // Çevrimdışı: reisin belirlediği son bilinen cinsiyet (Cuma uyarısı için saklanır).
       // Bilinmiyorsa izin verme: kontrol tamamlanana kadar "Muaf" gizli kalır.
+      return AppSettings.prefs.getString('cuma.myGender') == 'f';
+    }
+  }
+
+  /// Bireysel modda Muaf: sunucudaki kendi seçimi kadınsa. Telefondaki kopya sunucuya göre güncellenir; sunucuda
+  /// seçim yoksa telefondaki kopya silinir (açılışta zorunlu olarak yeniden sorulur). Sunucu işlevi yoksa (geçiş 80
+  /// uygulanmamış) telefondaki beyan geçerli.
+  static Future<bool> _soloCanExcuse() async {
+    try {
+      final g = await serverGender();
+      unawaited(g == null ? CumaReminder.forgetGender() : CumaReminder.rememberGender(g));
+      if (g == null) unawaited(AppSettings.prefs.setBool(CumaReminder.kAsked, false));
+      return g == 'f';
+    } on GenderUnsupported {
       return AppSettings.prefs.getString('cuma.myGender') == 'f';
     }
   }
@@ -514,6 +571,39 @@ class Repo {
     }
   }
 
+  static Timer? _breakTimer;
+  static void _scheduleBreakCheck() {
+    _breakTimer?.cancel();
+    _breakTimer = Timer(Notifications.breakDelay, () {
+      _breakTimer = null;
+      unawaited(confirmPendingBreak());
+    });
+  }
+
+  /// Bekleyen Muaf haftası bozulmasına karar verir (1 dk dolunca; uygulama arada kapandıysa açılışta). O günün
+  /// işaretleri hâlâ haftayı bozuyorsa bozulma yazılır, sunucuya gider ve o günün sonraki otomatik Muaf'ları
+  /// Bekliyor'a döner. Süre dolmadıysa bir şey yapmaz (zamanlayıcı karar verir).
+  static Future<void> confirmPendingBreak() async {
+    if (isGuest) return;
+    final b = Notifications.breakPending();
+    if (b == null) return;
+    final left = Notifications.breakDelay - DateTime.now().difference(b.at);
+    if (left > Duration.zero) {
+      // Süre dolmadı (uygulama arada kapanıp açıldıysa zamanlayıcı yok): kalan süre için kurulur
+      _breakTimer ??= Timer(left, () {
+        _breakTimer = null;
+        unawaited(confirmPendingBreak());
+      });
+      return;
+    }
+    final day = Notifications.dateKey(b.day);
+    final marks = Notifications.manualDays(LocalStore.day, Notifications.autoMuafSlots())(day);
+    if (!await Notifications.resolvePendingBreak(b.day, marks)) return;
+    unawaited(Notifications.reschedule());
+    unawaited(_pushMuafWeek());
+    await _resetOnBreak(day); // gece yarısını geçtiyse de o günün sonraki otomatik Muaf'ları (yazılabiliyorsa)
+  }
+
   /// Hafta bugün bozuldu: bugünün ilk Kıldı/Kılmadı'sından sonraki otomatik Muaf'lar Bekliyor'a döner (11 Ara 2026).
   static Future<void> _resetOnBreak(String day) async {
     if (!isPrayerDateWritable(day, DateTime.now())) return;
@@ -573,6 +663,7 @@ class Repo {
     if (undoFrom != null) await _undoAutoMuaf(undoFrom); // bugün otomatik yazılanlar Bekliyor'a döner
     if (muaf?.brokeToday ?? false) await _resetOnBreak(day); // hafta bugün bozuldu: sonraki otomatik Muaf'lar Bekliyor
     if (muaf?.unbrokeToday ?? false) await _restoreOnUnbreak(day); // bozulma geri alındı: yalnız onlar geri yazılır
+    if (muaf?.pendingBreak ?? false) _scheduleBreakCheck(); // bozulma 1 dk sonra son işaretlere göre kesinleşir
     final id = '$day|$key';
     if (day == todayStr()) _pendingAnnounce.add(id);
     // Buluta yazma 20 sn sonra; aile bildirimi yazım sunucuya ulaşınca (syncNow, son duruma göre, tek sefer).
@@ -1041,4 +1132,9 @@ class Repo {
       if (targetId != null) 'target_id': targetId,
     });
   }
+}
+
+/// Sunucuda cinsiyet işlevi yok (geçiş 80 uygulanmamış veritabanı).
+class GenderUnsupported implements Exception {
+  const GenderUnsupported();
 }

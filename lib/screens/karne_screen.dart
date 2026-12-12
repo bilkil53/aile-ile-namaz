@@ -354,6 +354,8 @@ class _KarneScreenState extends State<KarneScreen> with WidgetsBindingObserver {
   String _k(DateTime d) => DateFormat('yyyy-MM-dd').format(d);
   PrayerStatus _st(DateTime d, String key) => _viewCache[_k(d)]?[key] ?? PrayerStatus.none;
   Map<String, Map<String, PrayerStatus>> _viewCache = const {}; // build başına bir kez ([_view])
+  Set<String> _muafWeeks = const {}; // build başına bir kez: kadın kayıtlıda hesap dışı Muaf haftaları (12 Ara 2026)
+  bool _inMuafWeek(DateTime d) => _muafWeeks.contains(karneWeekKey(d));
 
   /// Dönemin günleri (bugün dahil, eskiden yeniye).
   List<DateTime> get _days {
@@ -366,7 +368,8 @@ class _KarneScreenState extends State<KarneScreen> with WidgetsBindingObserver {
   /// Muaf günler hesaba katılmaz: başarı = kılınan / (toplam − muaf).
   /// Dönemin her günü 5 vakit sayılır, bugün dahil (bkz. [karneScore]).
   (int prayed, int total) _score(Iterable<DateTime> days, [String? key]) =>
-      karneScore(_viewCache, days, key: key, muafToday: _muafToday());
+      karneScore(_viewCache, days, key: key, muafToday: _muafToday(),
+          muafWeeks: _muafWeeks);
 
   /// Süren Muaf haftasında bugünün henüz Muaf yazılmamış boş vakitleri (vakti girmemişler dahil): puandan çıkar,
   /// gün içinde "kılınmadı" sayılmasın (otomatik Muaf yalnız vakit girince ve Bugün ekranı açılınca yazılır).
@@ -382,9 +385,7 @@ class _KarneScreenState extends State<KarneScreen> with WidgetsBindingObserver {
   }
 
   /// Muaf notu (kullanıcı kararı, 9 Ara 2026): Muaf vakit yükümlülük dışıdır, ne kılındı ne kılınmadı sayılır.
-  static String get _muafText => t(
-      "🌙 Muaf günlerin: bu vakitlerde namaz sana farz değil, kazası da yok. Karnene 'kılınmadı' yazılmadı; dönünce kaldığın yerden devam et.",
-      "🌙 Your excused days: prayer is not required of you at these times, and there is nothing to make up. Nothing was marked as missed in your report; when you return, carry on where you left off.");
+  static String get _muafText => t('🌙 Muaf haftası', '🌙 Excused week');
 
   (String, Color) _grade(int pct) => pct >= 90
       ? (t('Pekiyi', 'Excellent'), AppColors.prayedMint)
@@ -401,7 +402,9 @@ class _KarneScreenState extends State<KarneScreen> with WidgetsBindingObserver {
   /// Dönemde en az bir Muaf vakit var mı (Karne'de Muaf notu yalnız o zaman, yalnız kişinin kendisine).
   /// Muaf görünümü (not, takvim rengi) yalnız kendi cinsiyeti kadın kayıtlı kişide (ailede reisin, bireyselde kendi
   /// seçimi): erkek kayıtlıya, eski Muaf kayıtları kalsa da Muaf notu gösterilmez.
-  bool _hasMuaf(Iterable<DateTime> days) => AppSettings.isFemale && days.any((d) => prayerKeys.any((k) => _st(d, k) == PrayerStatus.excused));
+  bool _hasMuaf(Iterable<DateTime> days) =>
+      AppSettings.isFemale &&
+      days.any((d) => _inMuafWeek(d) || prayerKeys.any((k) => _st(d, k) == PrayerStatus.excused));
 
   /// Bu ayın bugüne kadarki günleri (takvim lejantı için).
   List<DateTime> _monthDays() {
@@ -417,6 +420,7 @@ class _KarneScreenState extends State<KarneScreen> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     if (_loading) return const Center(child: CircularProgressIndicator(color: AppColors.onBackground));
     _viewCache = _view; // puan, rozet ve takvim bu çizimde aynı haritayı okur
+    _muafWeeks = AppSettings.isFemale && !isGuest ? karneMuafWeeks(_viewCache) : const {};
     final demo = Pro.isDemo; // demo: kaza kapalı olduğu için kaza bölümleri gizlenir
     final days = _days;
     final (p, tot) = _score(days);
@@ -428,6 +432,8 @@ class _KarneScreenState extends State<KarneScreen> with WidgetsBindingObserver {
     final first = karneFirstMarkedDay(_data);
     final hasData = first != null;
     final today0 = DateTime.now();
+    // Muaf haftasındayken (bu hafta Muaf günü var ya da Muaf haftası sürüyor) vakit vakit karne gösterilmez
+    final muafNow = AppSettings.isFemale && !isGuest && (_inMuafWeek(today0) || Notifications.muafAhead());
     final activeDays = hasData ? DateTime(today0.year, today0.month, today0.day).difference(DateTime.parse(first)).inDays + 1 : 0;
     String? weakest;
     var weakPct = 101;
@@ -533,8 +539,8 @@ class _KarneScreenState extends State<KarneScreen> with WidgetsBindingObserver {
           const SizedBox(height: 14),
           _kidsCard(),
 
-          // ---------- Vakit vakit karne (kayıt yoksa gösterilmez) ----------
-          if (hasData) _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          // ---------- Vakit vakit karne (kayıt yoksa ve Muaf haftasında gösterilmez; kullanıcı kararı, 12 Ara 2026) ----------
+          if (hasData && !muafNow) _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(t('📋 Vakit Vakit Karne', '📋 Report by Prayer'), style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
             const SizedBox(height: 10),
             for (final k in prayerKeys)
@@ -721,7 +727,7 @@ class _KarneScreenState extends State<KarneScreen> with WidgetsBindingObserver {
       if (d.isAfter(now)) return Colors.transparent;
       final prayed = prayerKeys.where((k) => _st(d, k) == PrayerStatus.prayed).length;
       final missed = prayerKeys.where((k) => _st(d, k) == PrayerStatus.missed).length;
-      if (AppSettings.isFemale && _muafDay(d)) return _muafColor;
+      if (AppSettings.isFemale && (_muafDay(d) || _inMuafWeek(d))) return _muafColor; // Muaf haftası: hesap dışı
       if (_fullDay(d)) return Colors.white;
       if (prayed > 0) return AppColors.prayedMint;
       if (missed > 0) return AppColors.missedCoral;
@@ -774,7 +780,7 @@ class _KarneScreenState extends State<KarneScreen> with WidgetsBindingObserver {
         _legend(AppColors.prayedMint, t('Kısmen', 'Partly')),
         _legend(AppColors.missedCoral, t('Kılınmadı', 'Missed')),
         _legend(AppColors.segmentInactive, t('İşaretsiz', 'Unmarked')),
-        if (_hasMuaf(_monthDays())) _legend(_muafColor, t('🌙 Muaf', '🌙 Excused')),
+        if (_hasMuaf(_monthDays())) _legend(_muafColor, t('🌙 Muaf haftası', '🌙 Excused week')),
       ]),
     ]);
   }

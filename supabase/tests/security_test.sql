@@ -10,11 +10,42 @@ declare
   u uuid; p uuid; male uuid; fem uuid; o uuid;
   fails text := ''; passed int := 0; skipped text := ''; uyari text := ''; rv int;
   n int; kisitli boolean;
+  v82 boolean := to_regprocedure('private.profiles_gender_lock()') is not null; -- cinsiyet kilidi (82)
+  v86 boolean := exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'profiles'
+                          and column_name = 'gender_reis_at'); -- cinsiyet son kuralı (86): ilk seçimde kilit, reis bir kez düzeltir
+  v84 boolean := to_regprocedure('private.gender_locked(uuid)') is not null and not v86; -- kilit yalnız reis teyidiyle (84)
 begin
   -- Aile görünürlüğü testleri ikinci bir üye ister: en az iki üyeli bir havuz seçilir (yoksa test başarısız)
   select m.user_id, m.pool_id into u, p from public.pool_members m
    where (select count(*) from public.pool_members m2 where m2.pool_id = m.pool_id) >= 2 limit 1;
   if u is null then raise exception 'SONUC: HATA test icin en az iki uyeli havuz yok (aile gorunurlugu sinanamaz)'; end if;
+  -- 82: cinsiyet kilitli; testte cinsiyet destek yoluyla (app.gender_admin, PostgREST dışı oturum) yazılır
+  if v82 then
+    execute $f$create or replace function pg_temp.setg(p_uid uuid, p_g text) returns void language plpgsql as $b$
+      declare r record;
+      begin
+        perform set_config('app.gender_admin', '1', true);
+        update public.profiles set gender = p_g where id = p_uid;
+        if p_g is null then
+          begin update public.profiles set gender_reis_at = null where id = p_uid; -- 86: reis onayı da sıfırlanır
+          exception when undefined_column then null; end;
+        end if;
+        perform set_config('app.gender_admin', '', true);
+        if p_g is null then
+          -- teyit (ve kilit) kalkar: üyelik yeniden yazılır
+          for r in select * from public.pool_members where user_id = p_uid loop
+            delete from public.pool_members where pool_id = r.pool_id and user_id = p_uid;
+            insert into public.pool_members(pool_id, user_id, role_title, icon, gender, joined_at)
+              values (r.pool_id, p_uid, r.role_title, r.icon, null, r.joined_at);
+          end loop;
+        else
+          perform set_config('app.gender_confirm', '1', true); -- reis teyidi
+          update public.pool_members set gender = p_g where user_id = p_uid;
+          perform set_config('app.gender_confirm', '', true);
+        end if;
+      end $b$
+    $f$; -- DO gövdesinin sınırı çift dolar: ikisi yan yana yazılmaz
+  end if;
   -- Olay testleri rızası olan kişiyle yapılır (rızasız kişinin olayları sunucuda düşürülür, değişiklik 44)
   update public.profiles set acik_riza_at = now(), acik_riza_version = private.riza_version() where id = u;
   -- Sunucu Pro kilidi (45) açık olsa da olay testleri etkilenmesin: test kişisine geçici Pro
@@ -138,7 +169,8 @@ begin
     select gender, role_title into g0, r0 from public.pool_members where pool_id = p and user_id = u;
     select fajr into f0 from public.daily_prayers where user_id = u and prayer_date = td;
     had := found;
-    update public.pool_members set gender = 'm' where pool_id = p and user_id = u;
+    if v82 then perform pg_temp.setg(u, 'm'); else
+    update public.pool_members set gender = 'm' where pool_id = p and user_id = u; end if;
     perform set_config('request.jwt.claims', json_build_object('sub', u, 'role', 'authenticated')::text, true);
     set local role authenticated;
     insert into public.daily_prayers(user_id, prayer_date, fajr) values (u, td, 'EXCUSED')
@@ -147,12 +179,20 @@ begin
       fails := fails || 'erkek_muaf_kaydedildi; ';
     else passed := passed + 1; end if;
     reset role;
+    if v82 then perform pg_temp.setg(u, null); end if;
     update public.pool_members set gender = null, role_title = 'Aile Reisi' where pool_id = p and user_id = u;
     perform set_config('request.jwt.claims', json_build_object('sub', u, 'role', 'authenticated')::text, true);
     set local role authenticated;
     update public.daily_prayers set fajr = 'EXCUSED' where user_id = u and prayer_date = td;
     if (select p2.prosrc from pg_proc p2 where p2.oid = 'private.block_male_excused()'::regprocedure) ilike '%Aile Reisi%' then
       skipped := skipped || 'cinsiyetsiz_reis(gecis 68 yok); ';
+    elsif to_regprocedure('private.excuse_allowed(uuid)') is not null then
+      -- 81: cinsiyeti boş üye erkek sayılmaz ama teyitsiz olduğu için yeni Muaf'ı da tutulmaz
+      reset role;
+      if private.is_male(u) then fails := fails || 'cinsiyetsiz_reis_erkek_sayildi; ';
+      elsif (select fajr from public.daily_prayers where user_id = u and prayer_date = td) <> 'NONE' then
+        fails := fails || 'teyitsiz_uyede_yeni_muaf_kaldi; ';
+      else passed := passed + 1; end if;
     elsif (select fajr from public.daily_prayers where user_id = u and prayer_date = td) <> 'EXCUSED' then
       fails := fails || 'cinsiyetsiz_reis_erkek_sayildi; ';
     else passed := passed + 1; end if;
@@ -167,11 +207,57 @@ begin
         delete from public.pool_members where pool_id = p and user_id <> u;
         perform set_config('request.jwt.claims', json_build_object('sub', u, 'role', 'authenticated')::text, true);
         set local role authenticated;
+        if to_regprocedure('private.excuse_allowed(uuid)') is not null then
+          -- 81: bireyselde sunucudaki kendi seçimi geçerli (havuzdaki eski 'm' değil): kadın → Muaf kalır,
+          -- erkeğe dönünce eski Muaf Bekliyor olur
+          reset role;
+          update public.profiles set gender = 'f' where id = u;
+          set local role authenticated;
+        end if;
         update public.daily_prayers set fajr = 'EXCUSED' where user_id = u and prayer_date = td;
         if (select fajr from public.daily_prayers where user_id = u and prayer_date = td) <> 'EXCUSED' then
           fails := fails || 'bireyselde_muaf_silindi; ';
         else passed := passed + 1; end if;
         reset role;
+        if v86 then
+          -- 86: ilk seçimden sonra kişi kendi cinsiyetini değiştiremez (yalnız destek e-postasıyla)
+          perform set_config('request.jwt.claims', json_build_object('sub', u, 'role', 'authenticated')::text, true);
+          set local role authenticated;
+          begin perform public.set_my_gender('m'); fails := fails || 'kilitli_cinsiyet_degisti; ';
+          exception when sqlstate 'P0001' then passed := passed + 1; end;
+          begin update public.profiles set gender = 'm' where id = u; fails := fails || 'cinsiyet_sutunu_yazilabiliyor; ';
+          exception when insufficient_privilege then passed := passed + 1; end;
+          reset role;
+          if (select gender from public.profiles where id = u) <> 'f' then fails := fails || 'cinsiyet_kilidi_delindi; ';
+          else passed := passed + 1; end if;
+        elsif v84 then
+          -- 84: tek başına kullanan kişi kendi cinsiyetini değiştirebilir; sütuna doğrudan yazamaz
+          perform set_config('request.jwt.claims', json_build_object('sub', u, 'role', 'authenticated')::text, true);
+          set local role authenticated;
+          perform public.set_my_gender('m');
+          begin update public.profiles set gender = 'f' where id = u; fails := fails || 'cinsiyet_sutunu_yazilabiliyor; ';
+          exception when insufficient_privilege then passed := passed + 1; end;
+          reset role;
+          if (select gender from public.profiles where id = u) <> 'm' then fails := fails || 'bireysel_cinsiyet_degismedi; ';
+          else passed := passed + 1; end if;
+        elsif v82 then
+          -- 82: kilitli cinsiyet uygulamadan değişmez (destek yolu dışında)
+          update public.profiles set gender = 'm' where id = u;
+          if (select gender from public.profiles where id = u) <> 'f' then fails := fails || 'cinsiyet_kilidi_delindi; ';
+          else passed := passed + 1; end if;
+          perform set_config('request.jwt.claims', json_build_object('sub', u, 'role', 'authenticated')::text, true);
+          set local role authenticated;
+          begin perform public.set_my_gender('m'); fails := fails || 'kilitli_cinsiyet_degisti; ';
+          exception when sqlstate 'P0001' then passed := passed + 1; end;
+          begin update public.profiles set gender = 'm' where id = u; fails := fails || 'cinsiyet_sutunu_yazilabiliyor; ';
+          exception when insufficient_privilege then passed := passed + 1; end;
+          reset role;
+        elsif to_regprocedure('private.excuse_allowed(uuid)') is not null then
+          update public.profiles set gender = 'm' where id = u;
+          if (select fajr from public.daily_prayers where user_id = u and prayer_date = td) <> 'NONE' then
+            fails := fails || 'bireysel_erkekte_eski_muaf_kaldi; ';
+          else passed := passed + 1; end if;
+        end if;
         raise exception using errcode = 'P0099', message = 'geri_al';
       exception
         when sqlstate 'P0099' then null; -- üyeler ve kayıt geri gelir (değişkenler kalır)
@@ -179,6 +265,7 @@ begin
       end;
       reset role;
     end if;
+    if v82 then perform pg_temp.setg(u, g0); end if;
     update public.pool_members set gender = g0, role_title = r0 where pool_id = p and user_id = u;
     -- Sonraki bölümler u'nun bugünkü kaydını eski hâliyle görsün
     if had then
@@ -195,7 +282,10 @@ begin
   else
     declare td5 date := (now() at time zone 'Europe/Istanbul')::date; d5 text; i5 text;
     begin
+      if v82 then perform pg_temp.setg(u, 'f'); end if;
+      perform set_config('app.gender_confirm', '1', true); -- teyitli kadın (81: teyitsizin yeni Muaf'ı tutulmaz)
       update public.pool_members set gender = 'f' where pool_id = p and user_id = u;
+      perform set_config('app.gender_confirm', '', true);
       delete from public.daily_prayers where user_id = u and prayer_date = td5;
       insert into public.daily_prayers(user_id, prayer_date, dhuhr) values (u, td5, 'EXCUSED');
       update public.pool_members set gender = 'm' where pool_id = p and user_id = u;
@@ -207,7 +297,18 @@ begin
         on conflict (user_id, prayer_date) do update set isha = excluded.isha;
       select dhuhr, isha into d5, i5 from public.daily_prayers where user_id = u and prayer_date = td5;
       reset role;
-      if d5 <> 'EXCUSED' then fails := fails || 'eski_muaf_silindi; ';
+      if v82 then
+        -- 82: kilitli cinsiyet reis/eski yolla değişmez: havuzdaki 'm' yazımı yok sayılır, Muaf'lar kalır
+        if (select gender from public.pool_members where pool_id = p and user_id = u) <> 'f' then
+          fails := fails || 'aile_yolu_kilidi_deldi; ';
+        elsif d5 <> 'EXCUSED' or i5 <> 'EXCUSED' then fails := fails || 'kilitli_kadinin_muafi_silindi; ';
+        else passed := passed + 1; end if;
+      elsif to_regprocedure('private.excuse_allowed(uuid)') is not null then
+        -- 81 (kullanıcı kararı, 12 Ara): erkek kayıtlıda Muaf hiç tutulmaz, eski Muaf da Bekliyor olur
+        if d5 <> 'NONE' then fails := fails || 'erkekte_eski_muaf_kaldi; ';
+        elsif i5 <> 'NONE' then fails := fails || 'erkek_yeni_muaf_kaydedildi; ';
+        else passed := passed + 1; end if;
+      elsif d5 <> 'EXCUSED' then fails := fails || 'eski_muaf_silindi; ';
       elsif i5 <> 'NONE' then fails := fails || 'erkek_yeni_muaf_kaydedildi; ';
       else passed := passed + 1; end if;
       raise exception using errcode = 'P0099', message = 'geri_al';
@@ -227,6 +328,8 @@ begin
     begin
       select owner_id into ow7 from public.pools where id = p;
       select m.user_id into c7 from public.pool_members m where m.pool_id = p and m.user_id <> ow7 limit 1;
+      if v82 then perform pg_temp.setg(c7, null); end if; -- kilitsiz başlar; teyit kilitler
+      if v84 then update public.profiles set gender = 'm' where id = c7; end if; -- tek başınayken yanlış seçmiş; reis düzeltir
       perform set_config('request.jwt.claims', json_build_object('sub', ow7, 'role', 'authenticated')::text, true);
       set local role authenticated;
       perform public.confirm_member_gender(p, c7, 'Kızı', '🧕🎀', 'f');
@@ -244,7 +347,9 @@ begin
       exception when sqlstate 'P0001' then passed := passed + 1; end;
       reset role;
       if a7 is null then fails := fails || 'reis_teyidi_yazilmadi; ';
-      elsif b7 is not null then fails := fails || 'eski_yol_teyidi_silmedi; ';
+      elsif v82 and (b7 is null or (select gender from public.profiles where id = c7) is distinct from 'f') then
+        fails := fails || 'reis_teyidi_kilitlemedi; '; -- 82: teyit kilitler, simge değişimi teyidi silmez
+      elsif not v82 and b7 is not null then fails := fails || 'eski_yol_teyidi_silmedi; ';
       elsif d7 is null then fails := fails || 'unvan_degisimi_teyidi_sildi; ';
       else passed := passed + 1; end if;
       raise exception using errcode = 'P0099', message = 'geri_al';
@@ -264,6 +369,7 @@ begin
       select owner_id into ow8 from public.pools where id = p;
       select m.user_id into c8 from public.pool_members m where m.pool_id = p and m.user_id <> ow8 limit 1;
       delete from public.pool_events where sender_id = c8 and event_type = 'GENDER_REQUEST';
+      if v82 then perform pg_temp.setg(c8, null); end if; -- kilitsiz üye (82)
       update public.pool_members set icon = '👧🎀' where pool_id = p and user_id = c8; -- teyit silinir (73)
       perform set_config('request.jwt.claims', json_build_object('sub', c8, 'role', 'authenticated')::text, true);
       set local role authenticated;
@@ -341,6 +447,283 @@ begin
     exception
       when sqlstate 'P0099' then null;
       when others then fails := fails || 'muaf_saklama_kurulamadi(' || sqlstate || '); ';
+    end;
+    reset role;
+  end if;
+
+  -- 5h) Muaf haftasının eski boşları sunucuda Muaf yazılır (78): başlangıç gününde ilk Muaf'tan öncesi, Kıldı /
+  --     Kılmadı, son 2 gün ve bozulma günü değişmez; satırsız güne satır eklenir; ikinci çalıştırma bir şey yazmaz;
+  --     ailede erkek sayılana ve rızası güncel olmayana (79) yazılmaz. Alt işlemde, geri alınır.
+  if to_regprocedure('private.muaf_week_fill()') is null and v86 then
+    -- 86: gece Muaf doldurma bilerek kaldırıldı; zamanlanmış iş de olmamalı
+    if exists (select 1 from cron.job where jobname = 'aile-muaf-week-fill') then fails := fails || 'gece_muaf_isi_kaldi; ';
+    else passed := passed + 1; end if;
+  elsif to_regprocedure('private.muaf_week_fill()') is null then
+    skipped := skipped || 'muaf_doldurma(gecis 78 yok); ';
+  else
+    declare s11 date; r11 text; n11 int; m11 int;
+    begin
+      s11 := (now() at time zone 'Europe/Istanbul')::date - 6;
+      if v82 then perform pg_temp.setg(u, 'f'); end if;
+      perform set_config('app.gender_confirm', '1', true); -- teyitli kadın (81)
+      update public.pool_members set gender = 'f' where user_id = u;
+      perform set_config('app.gender_confirm', '', true);
+      delete from public.muaf_week where user_id = u;
+      delete from public.daily_prayers where user_id = u and prayer_date between s11 and s11 + 6;
+      insert into public.muaf_week(user_id, start_date, broken_on) values (u, s11, s11 + 3);
+      insert into public.daily_prayers(user_id, prayer_date, fajr, dhuhr) values (u, s11, 'PRAYED', 'EXCUSED');
+      insert into public.daily_prayers(user_id, prayer_date, asr) values (u, s11 + 1, 'MISSED');
+      perform private.muaf_week_fill();
+      n11 := private.muaf_week_fill();
+      select string_agg((prayer_date - s11) || ':' || fajr || dhuhr || asr || maghrib || isha, ' ' order by prayer_date)
+        into r11 from public.daily_prayers where user_id = u and prayer_date between s11 and s11 + 6;
+      if r11 is distinct from '0:PRAYEDEXCUSEDEXCUSEDEXCUSEDEXCUSED 1:EXCUSEDEXCUSEDMISSEDEXCUSEDEXCUSED 2:EXCUSEDEXCUSEDEXCUSEDEXCUSEDEXCUSED'
+      then fails := fails || 'muaf_doldurma_yanlis(' || coalesce(r11, '-') || '); ';
+      elsif n11 <> 0 then fails := fails || 'muaf_doldurma_iki_kez_yazdi; ';
+      else passed := passed + 1; end if;
+      -- Bozulmasız hafta: 3. gün (bugün-3) dolar, 4. gün (bugün-2, uygulamanın penceresi) dokunulmaz
+      update public.muaf_week set broken_on = null where user_id = u;
+      perform private.muaf_week_fill();
+      select count(*) filter (where prayer_date = s11 + 3 and fajr = 'EXCUSED' and isha = 'EXCUSED'),
+             count(*) filter (where prayer_date >= s11 + 4)
+        into n11, m11 from public.daily_prayers where user_id = u and prayer_date between s11 and s11 + 6;
+      if n11 = 1 and m11 = 0 then passed := passed + 1;
+      else fails := fails || 'muaf_doldurma_pencere(' || n11 || ',' || m11 || '); '; end if;
+      -- Hafta 7 gün (85): bugün-10'da başlayan bozulmasız haftanın 7. günü (bugün-4) dolar, 8. gün (bugün-3) dolmaz
+      if exists (select 1 from pg_proc where oid = 'private.muaf_week_fill()'::regprocedure and prosrc like '%0..6%') then
+        delete from public.daily_prayers where user_id = u and prayer_date between s11 - 4 and s11 + 6;
+        update public.muaf_week set start_date = s11 - 4, broken_on = null where user_id = u;
+        insert into public.daily_prayers(user_id, prayer_date, fajr) values (u, s11 - 4, 'EXCUSED');
+        perform private.muaf_week_fill();
+        select count(*) filter (where prayer_date = s11 + 2 and isha = 'EXCUSED'), count(*) filter (where prayer_date >= s11 + 3)
+          into n11, m11 from public.daily_prayers where user_id = u and prayer_date between s11 - 4 and s11 + 6;
+        if n11 = 1 and m11 = 0 then passed := passed + 1;
+        else fails := fails || 'muaf_doldurma_7gun(' || n11 || ',' || m11 || '); '; end if;
+        update public.muaf_week set start_date = s11, broken_on = null where user_id = u;
+      else
+        skipped := skipped || 'muaf_doldurma_7gun(gecis 85 yok); ';
+      end if;
+      -- Başlangıç gününde hiç Muaf kalmadıysa o güne dokunulmaz (80)
+      if exists (select 1 from pg_proc where oid = 'private.muaf_week_fill()'::regprocedure and prosrc like '%continue when first = 0%') then
+        delete from public.daily_prayers where user_id = u and prayer_date between s11 and s11 + 6;
+        insert into public.daily_prayers(user_id, prayer_date, fajr) values (u, s11, 'PRAYED');
+        perform private.muaf_week_fill();
+        select string_agg((prayer_date - s11) || ':' || fajr || dhuhr || asr || maghrib || isha, ' ' order by prayer_date)
+          into r11 from public.daily_prayers where user_id = u and prayer_date between s11 and s11;
+        if r11 = '0:PRAYEDNONENONENONENONE' then passed := passed + 1;
+        else fails := fails || 'muaf_doldurma_ilk_gun(' || coalesce(r11, '-') || '); '; end if;
+      else
+        skipped := skipped || 'muaf_doldurma_ilk_gun(gecis 80 yok); ';
+      end if;
+      -- Rızası güncel olmayana yazılmaz (79)
+      if exists (select 1 from pg_proc where oid = 'private.muaf_week_fill()'::regprocedure and prosrc like '%riza_version%') then
+        update public.profiles set acik_riza_version = private.riza_version() - 1 where id = u;
+        delete from public.daily_prayers where user_id = u and prayer_date between s11 and s11 + 6;
+        perform private.muaf_week_fill();
+        select count(*) into m11 from public.daily_prayers where user_id = u and prayer_date between s11 and s11 + 6;
+        if m11 = 0 then passed := passed + 1; else fails := fails || 'muaf_doldurma_rizasiza_yazdi; '; end if;
+        update public.profiles set acik_riza_version = private.riza_version() where id = u;
+      else
+        skipped := skipped || 'muaf_doldurma_riza(gecis 79 yok); ';
+      end if;
+      -- Ailede erkek: hiçbir şey yazılmaz
+      if v82 then perform pg_temp.setg(u, 'm'); else
+      update public.pool_members set gender = 'm' where user_id = u; end if;
+      delete from public.daily_prayers where user_id = u and prayer_date between s11 and s11 + 6;
+      perform private.muaf_week_fill();
+      select count(*) into m11 from public.daily_prayers where user_id = u and prayer_date between s11 and s11 + 6;
+      if m11 = 0 then passed := passed + 1; else fails := fails || 'muaf_doldurma_erkege_yazdi; '; end if;
+      raise exception using errcode = 'P0099', message = 'geri_al';
+    exception
+      when sqlstate 'P0099' then null;
+      when others then fails := fails || 'muaf_doldurma_kurulamadi(' || sqlstate || '); ';
+    end;
+  end if;
+
+  -- 5i) Cinsiyet sunucuda (80): kişi kendi cinsiyetini set_my_gender / my_gender ile yazar ve okur; geçersiz değer
+  --     reddedilir; sütun doğrudan okunamaz (aile üyeleri profiles satırını görebilir); misafir çağıramaz.
+  --     81 varsa: bireyselde cinsiyeti boş kişinin yeni Muaf'ı tutulmaz. Alt işlemde, geri alınır.
+  if to_regprocedure('public.set_my_gender(text)') is null then
+    skipped := skipped || 'sunucuda_cinsiyet(gecis 80 yok); ';
+  else
+    declare g12 text; td12 date := (now() at time zone 'Europe/Istanbul')::date;
+    begin
+      if v86 then
+        -- 86: reis onaylı kişi kilitli; aileden ayrılınca da açılmaz; destek kaçışı uygulamadan çalışmaz
+        perform pg_temp.setg(u, 'f');
+        perform set_config('request.jwt.claims', json_build_object('sub', u, 'role', 'authenticated')::text, true);
+        set local role authenticated;
+        perform set_config('app.gender_admin', '1', true);
+        begin perform public.set_my_gender('m'); fails := fails || 'ailede_kendi_cinsiyetini_degistirdi; ';
+        exception when sqlstate 'P0001' then passed := passed + 1; end;
+        perform set_config('app.gender_admin', '', true);
+        reset role;
+        update public.pool_members set gender = 'm' where pool_id = p and user_id = u; -- reis/eski yol, teyitsiz
+        update public.profiles set gender = 'm' where id = u; -- kaçışsız
+        perform set_config('app.gender_confirm', '1', true); -- ikinci reis onayı düzeltemez
+        update public.pool_members set gender = 'm' where pool_id = p and user_id = u;
+        perform set_config('app.gender_confirm', '', true);
+        if (select gender from public.profiles where id = u) <> 'f'
+           or (select gender from public.pool_members where pool_id = p and user_id = u) <> 'f' then
+          fails := fails || 'reis_kilidi_delindi; ';
+        else passed := passed + 1; end if;
+        delete from public.pool_members where pool_id = p and user_id <> u; -- bireysel: kilit açılmaz
+        perform set_config('request.jwt.claims', json_build_object('sub', u, 'role', 'authenticated')::text, true);
+        set local role authenticated;
+        begin perform public.set_my_gender('m'); fails := fails || 'ayrilinca_kilit_acildi; ';
+        exception when sqlstate 'P0001' then passed := passed + 1; end;
+        reset role;
+      end if;
+      if v84 then
+        -- 84: ailede reis teyitli kişi kilitli: kendisi set_my_gender ile değiştiremez, destek kaçışı uygulamadan çalışmaz
+        perform pg_temp.setg(u, 'f');
+        perform set_config('request.jwt.claims', json_build_object('sub', u, 'role', 'authenticated')::text, true);
+        set local role authenticated;
+        perform set_config('app.gender_admin', '1', true);
+        begin perform public.set_my_gender('m'); fails := fails || 'ailede_kendi_cinsiyetini_degistirdi; ';
+        exception when sqlstate 'P0001' then passed := passed + 1; end;
+        perform set_config('app.gender_admin', '', true);
+        reset role;
+        update public.pool_members set gender = 'm' where pool_id = p and user_id = u; -- reis/eski yol, teyitsiz
+        update public.profiles set gender = 'm' where id = u; -- kaçışsız
+        if (select gender from public.profiles where id = u) <> 'f'
+           or (select gender from public.pool_members where pool_id = p and user_id = u) <> 'f' then
+          fails := fails || 'reis_kilidi_delindi; ';
+        else passed := passed + 1; end if;
+        delete from public.pool_members where pool_id = p and user_id <> u; -- bireysel: kilit açılır
+        perform set_config('request.jwt.claims', json_build_object('sub', u, 'role', 'authenticated')::text, true);
+        set local role authenticated;
+        perform public.set_my_gender('m');
+        reset role;
+        -- tek kayıt: havuz kaydı eşit ve teyitsiz (yeni aileye girince reis yeniden onaylar)
+        if (select gender from public.profiles where id = u) <> 'm'
+           or (select gender || '/' || (gender_confirmed_at is null) from public.pool_members where pool_id = p and user_id = u) <> 'm/true' then
+          fails := fails || 'ayrilinca_kilit_ya_da_esitleme(' || coalesce((select gender || '/' || (gender_confirmed_at is null) from public.pool_members where pool_id = p and user_id = u), '-') || '); ';
+        else passed := passed + 1; end if;
+      end if;
+      if v82 then perform pg_temp.setg(u, null); end if;
+      perform set_config('request.jwt.claims', json_build_object('sub', u, 'role', 'authenticated')::text, true);
+      set local role authenticated;
+      perform public.set_my_gender('f');
+      g12 := public.my_gender();
+      if g12 = 'f' then passed := passed + 1; else fails := fails || 'sunucu_cinsiyet_okunamadi; '; end if;
+      begin perform public.set_my_gender('x'); fails := fails || 'gecersiz_cinsiyet_kabul; ';
+      exception when others then passed := passed + 1; end;
+      begin perform gender from public.profiles where id = u; fails := fails || 'cinsiyet_sutunu_acik; ';
+      exception when insufficient_privilege then passed := passed + 1; end;
+      reset role;
+      set local role anon;
+      begin perform public.my_gender(); fails := fails || 'anon_my_gender_acik; ';
+      exception when insufficient_privilege then passed := passed + 1; end;
+      reset role;
+      -- 82: destek kaçışı (app.gender_admin) uygulama oturumundan kilidi delemez (84'te ailede, yukarıda)
+      if v82 and not v84 then
+        perform pg_temp.setg(u, 'f');
+        perform set_config('request.jwt.claims', json_build_object('sub', u, 'role', 'authenticated')::text, true);
+        set local role authenticated;
+        perform set_config('app.gender_admin', '1', true);
+        begin perform public.set_my_gender('m'); exception when others then null; end;
+        perform set_config('app.gender_admin', '', true);
+        reset role;
+        if (select gender from public.profiles where id = u) <> 'f' then fails := fails || 'destek_kacisi_uygulamadan_acik; ';
+        else passed := passed + 1; end if;
+      end if;
+      -- 86: reis ilk onayda başkasının cinsiyetini bir kez düzeltir; ikinci düzeltme tutmaz; reisin kendi onayı hakkı tüketmez
+      if v86 then
+        declare ow13 uuid; c13 uuid; g13a text; g13b text; r13 timestamptz;
+        begin
+          select owner_id into ow13 from public.pools where id = p;
+          select m.user_id into c13 from public.pool_members m where m.pool_id = p and m.user_id <> ow13 limit 1;
+          if c13 is not null then
+            perform pg_temp.setg(c13, null);
+            perform set_config('app.gender_admin', '1', true);
+            update public.profiles set gender = 'm' where id = c13; -- tek başınayken yanlış seçmiş (kilitli)
+            perform set_config('app.gender_admin', '', true);
+            perform set_config('request.jwt.claims', json_build_object('sub', ow13, 'role', 'authenticated')::text, true);
+            set local role authenticated;
+            perform public.confirm_member_gender(p, c13, 'Kızı', '🧕', 'f');
+            select gender into g13a from public.profiles where id = c13;
+            perform public.confirm_member_gender(p, c13, 'Oğlu', '👦', 'm');
+            select gender into g13b from public.profiles where id = c13;
+            reset role;
+            if g13a = 'f' and g13b = 'f' then passed := passed + 1;
+            else fails := fails || 'reis_bir_kez_duzeltme(' || coalesce(g13a, '-') || '/' || coalesce(g13b, '-') || '); '; end if;
+            -- reisin kendi onayı bir kezlik hakkı tüketmez
+            perform pg_temp.setg(ow13, null);
+            perform set_config('app.gender_admin', '1', true);
+            update public.profiles set gender = 'm' where id = ow13;
+            perform set_config('app.gender_admin', '', true);
+            perform set_config('request.jwt.claims', json_build_object('sub', ow13, 'role', 'authenticated')::text, true);
+            set local role authenticated;
+            perform public.confirm_member_gender(p, ow13, 'Aile Reisi', '👩', 'f');
+            reset role;
+            select gender_reis_at into r13 from public.profiles where id = ow13;
+            if (select gender from public.profiles where id = ow13) = 'm' and r13 is null then passed := passed + 1;
+            else fails := fails || 'reis_kendi_onayi_hakki_tuketti; '; end if;
+          end if;
+        end;
+      end if;
+      -- 83: katılım isteğinde kilitli cinsiyeti yalnız havuz sahibi görür; erkekte eski Muaf kalır
+      if to_regprocedure('public.join_request_gender(uuid)') is not null then
+        declare ow12 uuid; jr12 uuid; s12 uuid; g12a text; g12b text; d12 text;
+        begin
+          select owner_id into ow12 from public.pools where id = p;
+          select pr.id into s12 from public.profiles pr where pr.id <> ow12 and pr.id <> u limit 1;
+          if s12 is null then s12 := u; end if;
+          perform pg_temp.setg(s12, 'f');
+          insert into public.join_requests(pool_id, user_id, role_title, icon, status)
+            values (p, s12, 'Kızı', '🧕', 'pending') returning id into jr12;
+          perform set_config('request.jwt.claims', json_build_object('sub', ow12, 'role', 'authenticated')::text, true);
+          set local role authenticated;
+          g12a := public.join_request_gender(jr12);
+          if to_regprocedure('public.join_request_gender_info(uuid)') is not null then
+            -- 86: reis kişinin seçimini ve reis onaylı (kilitli) olup olmadığını görür
+            if (select i.gender from public.join_request_gender_info(jr12) i) is distinct from 'f' then
+              fails := fails || 'katilim_cinsiyet_bilgisi_yanlis; ';
+            else passed := passed + 1; end if;
+            perform set_config('request.jwt.claims', json_build_object('sub', s12, 'role', 'authenticated')::text, true);
+            if exists (select 1 from public.join_request_gender_info(jr12)) then fails := fails || 'katilim_bilgisi_sahip_disina_acik; ';
+            else passed := passed + 1; end if;
+            perform set_config('request.jwt.claims', json_build_object('sub', ow12, 'role', 'authenticated')::text, true);
+          end if;
+          perform set_config('request.jwt.claims', json_build_object('sub', s12, 'role', 'authenticated')::text, true);
+          g12b := public.join_request_gender(jr12);
+          reset role;
+          if g12a = 'f' and g12b is null then passed := passed + 1;
+          else fails := fails || 'katilim_cinsiyeti_yanlis(' || coalesce(g12a, '-') || '/' || coalesce(g12b, '-') || '); '; end if;
+          set local role anon;
+          begin perform public.join_request_gender(jr12); fails := fails || 'anon_katilim_cinsiyeti_acik; ';
+          exception when insufficient_privilege then passed := passed + 1; end;
+          if to_regprocedure('public.join_request_gender_info(uuid)') is not null then
+            begin perform public.join_request_gender_info(jr12); fails := fails || 'anon_katilim_bilgisi_acik; ';
+            exception when insufficient_privilege then passed := passed + 1; end;
+          end if;
+          reset role;
+          -- erkek kayıtlı: eski Muaf kalır, yeni Muaf tutulmaz
+          perform pg_temp.setg(u, 'f');
+          delete from public.daily_prayers where user_id = u and prayer_date = td12;
+          insert into public.daily_prayers(user_id, prayer_date, dhuhr) values (u, td12, 'EXCUSED');
+          perform pg_temp.setg(u, 'm');
+          update public.daily_prayers set isha = 'EXCUSED', maghrib = 'PRAYED' where user_id = u and prayer_date = td12;
+          select dhuhr || '/' || isha into d12 from public.daily_prayers where user_id = u and prayer_date = td12;
+          if d12 = 'EXCUSED/NONE' then passed := passed + 1;
+          else fails := fails || 'erkekte_muaf_kurali(' || coalesce(d12, '-') || '); '; end if;
+        end;
+      end if;
+      if to_regprocedure('private.excuse_allowed(uuid)') is not null then
+        if v82 then perform pg_temp.setg(u, null); else
+        update public.profiles set gender = null where id = u; end if;
+        delete from public.pool_members where pool_id = p and user_id <> u; -- bireysel
+        delete from public.daily_prayers where user_id = u and prayer_date = td12;
+        insert into public.daily_prayers(user_id, prayer_date, fajr) values (u, td12, 'EXCUSED');
+        if (select fajr from public.daily_prayers where user_id = u and prayer_date = td12) <> 'NONE' then
+          fails := fails || 'cinsiyetsiz_bireyselde_muaf_kaldi; ';
+        else passed := passed + 1; end if;
+      end if;
+      raise exception using errcode = 'P0099', message = 'geri_al';
+    exception
+      when sqlstate 'P0099' then null;
+      when others then fails := fails || 'sunucuda_cinsiyet_kurulamadi(' || sqlstate || '); ';
     end;
     reset role;
   end if;
@@ -549,6 +932,13 @@ begin
         skipped := skipped || 'muaf_gizli(kadin uye yok); ';
       else
         update public.profiles set acik_riza_at = now(), acik_riza_version = private.riza_version() where id = fem;
+        if to_regprocedure('private.excuse_allowed(uuid)') is not null then
+          -- 81: Muaf yalnız reisin kadın olarak teyit ettiği üyede tutulur
+          if v82 then perform pg_temp.setg(fem, 'f'); end if;
+          perform set_config('app.gender_confirm', '1', true);
+          update public.pool_members set gender = 'f' where pool_id = p and user_id = fem;
+          perform set_config('app.gender_confirm', '', true);
+        end if;
         select * into fr from public.daily_prayers where user_id = fem and prayer_date = td;
         fhad := found;
         -- Günün tamamı Muaf: aile satırı ya hiç görmez (69) ya da hepsini boş görür (60)
@@ -736,6 +1126,7 @@ begin
       else
         -- Haftanın diğer günleri boşaltılır (test sonunda geri alınır): beklenen 6 + 3 = 9 yıldız, 1 tam gün.
         -- Çocuk kız kayıtlı olur: erkekse tetikleyici Muaf'ı zaten siler ve sınama 69'u kanıtlamaz
+        if v82 then perform pg_temp.setg(c, 'f'); end if;
         update public.pool_members set gender = 'f' where pool_id = p and user_id = c;
         delete from public.daily_prayers where user_id = c and prayer_date between wk + 1 and wk + 6;
         insert into public.daily_prayers(user_id, prayer_date, fajr, dhuhr, asr, maghrib, isha)
@@ -760,6 +1151,7 @@ begin
           begin perform public.child_week_progress(p, wk); fails := fails || 'anon_cocuk_orani_acik; ';
           exception when insufficient_privilege then passed := passed + 1; end;
           reset role;
+          if v82 then perform pg_temp.setg(c, 'f'); end if;
           update public.pool_members set gender = 'f' where pool_id = p and user_id = c;
           delete from public.daily_prayers where user_id = c and prayer_date between wk and wk + 6;
           insert into public.daily_prayers(user_id, prayer_date, fajr, dhuhr, asr, maghrib, isha)

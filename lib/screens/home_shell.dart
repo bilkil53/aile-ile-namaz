@@ -216,26 +216,72 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       if ((p.getBool('askedGender') ?? false) && p.getString('cuma.myGender') != null) await p.setBool(CumaReminder.kAsked, true);
       await p.remove('askedGender');
     }
-    // Cinsiyet çift teyitli olmalı (kullanıcı kararı, 9 Ara 2026): cinsiyet + ona uygun simge. Simgesi olmayan eski
-    // beyan da yeniden sorulur.
-    final confirmed = (p.getBool(CumaReminder.kAsked) ?? false) &&
-        genderOfIcon(p.getString(CumaReminder.kIcon) ?? '') != null &&
-        genderOfIcon(p.getString(CumaReminder.kIcon) ?? '') == p.getString('cuma.myGender');
-    if (!confirmed) {
-      bool solo = false;
-      try {
-        solo = await Repo.isSolo().timeout(const Duration(seconds: 6));
-      } catch (_) {
-        return; // çevrimdışı: aile üyesine boş yere sorulmasın, sonraki açılışta sorulur
-      }
-      if (!solo || !mounted) return; // aile modunda cinsiyeti reis belirler
-      // Kapatılamaz: cinsiyet ve simge seçilmeden uygulama devam etmez
-      final r = await GenderConfirmDialog.show(context, mandatory: true);
-      if (r == null) return;
-      await CumaReminder.rememberGender(r.$1);
-      await p.setString(CumaReminder.kIcon, r.$2);
-      await p.setBool(CumaReminder.kAsked, true);
+    // Cinsiyet çift teyitli olmalı (kullanıcı kararı, 9 Ara 2026): cinsiyet + ona uygun simge. Bireyselde cinsiyetin
+    // kaynağı sunucu (12 Ara 2026, geçiş 80): sunucuda seçim yoksa telefondaki beyana bakılmaz, zorunlu olarak
+    // yeniden sorulur ve sunucuya yazılır. Sunucu işlevi yoksa (geçiş 80 uygulanmamış) eski kural: telefondaki beyan.
+    bool solo = false;
+    try {
+      solo = await Repo.isSolo().timeout(const Duration(seconds: 6));
+    } catch (_) {
+      return; // çevrimdışı: aile üyesine boş yere sorulmasın, sonraki açılışta sorulur
     }
+    if (!solo || !mounted) return; // aile modunda cinsiyeti reis belirler
+    final iconGender = genderOfIcon(p.getString(CumaReminder.kIcon) ?? '');
+    try {
+      final server = await Repo.serverGender();
+      if (server != null) {
+        // Sunucuda seçim var (çift teyitle yazıldı; yeni telefon / yeniden giriş dahil): yeniden sorulmaz.
+        // Telefondaki simge başka cinsiyetinse silinir (Ayarlar'da simgesiz görünür, oradan değiştirilebilir).
+        await CumaReminder.rememberGender(server);
+        if (iconGender != server) await p.remove(CumaReminder.kIcon);
+        await p.setBool(CumaReminder.kAsked, true);
+        return;
+      }
+    } on GenderUnsupported {
+      final confirmed = (p.getBool(CumaReminder.kAsked) ?? false) &&
+          iconGender != null && iconGender == p.getString('cuma.myGender');
+      if (confirmed) return;
+    } catch (_) {
+      return; // çevrimdışı: sonraki açılışta sorulur
+    }
+    // Kapatılamaz: cinsiyet ve simge seçilmeden uygulama devam etmez. Önce sunucuya (kaynak) yazılır; yazılamazsa
+    // telefona da kaydedilmez, uyarı gösterilir ve pencere yeniden açılır.
+    late final (String, String) r;
+    String g;
+    while (true) {
+      if (!mounted) return;
+      final sel = await GenderConfirmDialog.show(context, mandatory: true);
+      if (sel == null) return;
+      r = sel;
+      g = sel.$1;
+      try {
+        await Repo.setServerGender(g);
+        break;
+      } on PostgrestException catch (e) {
+        // Başka telefondan kilitlenmiş (geçiş 82): sunucudaki değer geçerli
+        // Pencere açıkken aileye alındı (geçiş 84): cinsiyeti reis onaylar, burada sorulmaz
+        if (e.message.contains('in_family')) return;
+        if (e.message.contains('gender_locked')) {
+          final server = await Repo.serverGender().catchError((_) => null);
+          if (server != null) {
+            g = server;
+            break;
+          }
+        }
+      } catch (_) {}
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (_) => AlertDialog(
+          content: Text(t('Cinsiyet kaydedilemedi. İnternet bağlantını kontrol edip yeniden seç.',
+              'Could not save your gender. Check your internet connection and choose again.')),
+          actions: [TextButton(onPressed: () => Navigator.pop(context), child: Text(t('Tamam', 'OK')))],
+        ),
+      );
+    }
+    await CumaReminder.rememberGender(g);
+    if (genderOfIcon(r.$2) == g) await p.setString(CumaReminder.kIcon, r.$2);
+    await p.setBool(CumaReminder.kAsked, true);
   }
 
   /// Pro ↔ Demo değişince: kilitli sekmeden çık, bildirimleri aç/kapat.

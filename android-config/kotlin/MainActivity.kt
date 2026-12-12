@@ -1,6 +1,8 @@
 package com.bilkil53.aile_ile_namaz
 
 import android.app.ActivityManager
+import android.app.DownloadManager
+import android.os.Environment
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -124,6 +126,65 @@ class MainActivity : FlutterActivity() {
                         .putExtra(Settings.EXTRA_APP_PACKAGE, packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 } catch (_: Throwable) {}
                 result.success(true); return@setMethodCallHandler
+            }
+            // Güncellemeyi arka planda indirme (kullanıcı kararı, 12 Ara 2026): Android'in indirme yöneticisi indirir,
+            // bildirim çubuğunda ilerleme görünür; uygulama kapansa da sürer. Dosya uygulamanın kendi klasörüne
+            // iner (izin gerekmez); kurulumdan önce Dart tarafında SHA-256 ile doğrulanır.
+            if (call.method == "bgDownload") {
+                val id: Long? = try {
+                    val name = call.argument<String>("name")!!
+                    val dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+                    File(dir, name).delete()
+                    val req = DownloadManager.Request(Uri.parse(call.argument<String>("url")!!))
+                        .setTitle(call.argument<String>("title") ?: "Aile İle Namaz")
+                        // Yalnız ilerleme: "bitti" bildirimi dosyayı doğrulamadan açmasın, kurulum yalnız uygulamadan
+                        .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
+                        .setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, name)
+                        .addRequestHeader("User-Agent", "aile-ile-namaz-app")
+                    val dm = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                    dm.enqueue(req)
+                } catch (t: Throwable) { null }
+                result.success(id)
+                return@setMethodCallHandler
+            }
+            if (call.method == "bgDownloadStatus") {
+                // Tek cevap: önce hesaplanır, sonra bir kez gönderilir
+                val reply: Any? = try {
+                    val id = (call.argument<Number>("id")!!).toLong()
+                    val dm = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                    dm.query(DownloadManager.Query().setFilterById(id)).use { c ->
+                        if (!c.moveToFirst()) null else {
+                            val st = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                            val name = call.argument<String>("name") ?: ""
+                            val path = File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), name).absolutePath
+                            mapOf("status" to st, "path" to path)
+                        }
+                    }
+                } catch (t: Throwable) { null }
+                result.success(reply)
+                return@setMethodCallHandler
+            }
+            if (call.method == "bgDownloadCancel") {
+                try {
+                    val id = (call.argument<Number>("id")!!).toLong()
+                    (getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).remove(id)
+                } catch (_: Throwable) {}
+                result.success(true); return@setMethodCallHandler
+            }
+            // Güncellemeyi seçince uygulama kendini yeniden başlatır (kullanıcı kararı, 12 Ara 2026): yeni görevde
+            // açılış etkinliği başlatılır, eski süreç kapanır; Dart tarafı sıfırdan açılır ve güncelleme paneli gelir.
+            if (call.method == "restartApp") {
+                val i = packageManager.getLaunchIntentForPackage(packageName)
+                if (i == null) { result.success(false); return@setMethodCallHandler }
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                result.success(true)
+                // Süreç öldürülmez (kayıtlar diske insin, çıkış "çökme" sayılmasın): eski görev kapanır, yeni etkinlik
+                // yeni Flutter motoruyla açılır ve Dart sıfırdan başlar
+                Handler(Looper.getMainLooper()).postDelayed({
+                    try { startActivity(i) } catch (_: Throwable) {}
+                    finishAffinity()
+                }, 300)
+                return@setMethodCallHandler
             }
             if (call.method == "installApk") {
                 // Güncelleme: kurulum ekranı ayrı görevde açılır, uygulamanın eski penceresi

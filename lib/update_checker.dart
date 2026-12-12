@@ -14,6 +14,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'kvkk.dart';
 import 'lang.dart';
 import 'log.dart';
+import 'settings.dart';
 import 'theme.dart';
 
 /// Güncelleme iki kanaldan yapılır (derlemede `--dart-define=STORE=` ile seçilir):
@@ -241,6 +242,152 @@ class UpdateChecker {
   static Future<void> install(BuildContext context, int version) =>
       isPlay ? _playUpdate(context) : _downloadAndInstall(context, version);
 
+  /// Güncellemeyi seçmiş, uygulamanın yeniden açılmasını bekleyen sürüm (kullanıcı kararı, 12 Ara 2026).
+  static const _kPending = 'update.pendingRestart';
+
+  /// Arka planda indirme: 'kimlik|dosya adı' (Android indirme yöneticisi).
+  static const _kBg = 'update.bgDownload';
+  static const _ch = MethodChannel('aile/exit');
+
+  /// Güncellemeyi arka planda indirmeye başlar; başlatılamazsa false.
+  static Future<bool> _startBgDownload(int version) async {
+    try {
+      final name = 'aile-ile-namaz-$version.apk';
+      final id = await _ch.invokeMethod<int>('bgDownload', {
+        'url': downloadUrl,
+        'name': name,
+        'title': t('Aile İle Namaz güncellemesi', 'Aile İle Namaz update'),
+      });
+      if (id == null) return false;
+      await AppSettings.prefs.setString(_kBg, '$id|$name');
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Arka plan indirmesinin durumu: (Android durum kodu, dosya yolu); kayıt yoksa ya da okunamazsa null.
+  /// Kodlar: 1 bekliyor, 2 sürüyor, 4 duraklatıldı, 8 bitti, 16 başarısız.
+  static Future<(int, String?)?> _bgStatus() async {
+    final v = AppSettings.prefs.getString(_kBg);
+    if (v == null) return null;
+    final i = v.indexOf('|');
+    final id = int.tryParse(i < 0 ? v : v.substring(0, i));
+    if (id == null) return null;
+    try {
+      final r = await _ch.invokeMapMethod<String, dynamic>('bgDownloadStatus', {'id': id, 'name': i < 0 ? '' : v.substring(i + 1)});
+      if (r == null) return null;
+      return (r['status'] as int? ?? 16, r['path'] as String?);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Arka plan indirmesini ve indirilen dosyayı siler, kaydı temizler.
+  static Future<void> _bgClear() async {
+    final v = AppSettings.prefs.getString(_kBg);
+    if (v == null) return;
+    await AppSettings.prefs.remove(_kBg);
+    final id = int.tryParse(v.split('|').first);
+    if (id == null) return;
+    try {
+      await _ch.invokeMethod('bgDownloadCancel', {'id': id});
+    } catch (_) {}
+  }
+
+  /// İndirme sürüyorsa bitmesini bekler (kapatılamayan pencere, "Vazgeç" ile çıkılır). Dönüş: son durum;
+  /// "Vazgeç"te (-1, null): indirme sürer, hiçbir şey silinmez.
+  static Future<(int, String?)?> _waitBg(BuildContext context) async {
+    var cancelled = false;
+    var open = true;
+    unawaited(showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          title: Text(t('Güncelleme indiriliyor', 'Downloading update')),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            const LinearProgressIndicator(),
+            const SizedBox(height: 10),
+            Text(t('İndirme arka planda sürüyor; bitince kurulum ekranı açılacak.',
+                'The download is continuing in the background; the installer opens when it finishes.')),
+          ]),
+          actions: [
+            TextButton(
+                onPressed: () {
+                  cancelled = true;
+                  open = false;
+                  Navigator.pop(ctx);
+                },
+                child: Text(t('Vazgeç', 'Cancel'))),
+          ],
+        ),
+      ),
+    ));
+    (int, String?)? st;
+    for (var n = 0; n < 600 && !cancelled; n++) {
+      await Future<void>.delayed(const Duration(seconds: 1));
+      st = await _bgStatus();
+      if (st == null || st.$1 == 8 || st.$1 == 16) break;
+    }
+    if (open && context.mounted) Navigator.of(context, rootNavigator: true).pop();
+    return cancelled ? (-1, null) : st;
+  }
+
+  /// İndirilmiş dosyayı doğrular (SHA-256, fail-closed) ve kurulum ekranını açar. Doğrulanamazsa dosya silinir.
+  static Future<bool> _installDownloaded(String path) async {
+    final file = File(path);
+    try {
+      if (!await file.exists()) return false;
+      final expected = await _expectedSha256(downloadUrl);
+      final actual = expected == null ? null : (await sha256.bind(file.openRead()).first).toString();
+      if (expected == null || actual != expected) {
+        await file.delete();
+        return false;
+      }
+      try {
+        if (await _ch.invokeMethod<bool>('installApk', {'path': path}) == true) return true;
+      } catch (_) {}
+      final r = await OpenFilex.open(path, type: 'application/vnd.android.package-archive');
+      return r.type == ResultType.done;
+    } catch (e) {
+      Log.warn('guncelleme', e);
+      return false;
+    }
+  }
+
+  /// Uygulama açıkken "Güncelle": kurulum yapılmaz. Güncelleme arka planda inmeye başlar, bekleyen kayıtlar
+  /// gönderilir ([beforeClose]) ve uygulama kendini yeniden başlatır (olmazsa kapanır); sıfırdan açılışta güncelleme
+  /// paneli kapatılamaz biçimde açılır.
+  /// Play sürümünde Play'in kendi güncellemesi kullanılır.
+  static Future<void> installOnRestart(BuildContext context, int version, {Future<void> Function()? beforeClose}) async {
+    if (isPlay || !Platform.isAndroid) return install(context, version);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(t('Güncelleme', 'Update')),
+        content: Text(t('Güncelleme arka planda indirilecek; ilerlemesi bildirimlerde görünür. Uygulama şimdi yeniden başlayacak ve güncelleme kurulacak.',
+            'The update will download in the background; its progress appears in your notifications. The app will now restart and install the update.')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(t('Vazgeç', 'Cancel'))),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(t('Yeniden başlat', 'Restart'))),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await AppSettings.prefs.setInt(_kPending, version);
+    await _startBgDownload(version); // başlatılamazsa yeniden açılışta uygulama içinde indirilir
+    try {
+      await beforeClose?.call().timeout(const Duration(seconds: 3));
+    } catch (_) {} // gönderilemeyenler telefonda bekler, sonra gider
+    // Yeniden başlat; olmazsa kapat (kişi yeniden açınca panel gelir)
+    try {
+      if (await _ch.invokeMethod<bool>('restartApp') == true) return;
+    } catch (_) {}
+    await SystemNavigator.pop();
+  }
+
   /// Uygulama açılışında bir kez çağrılır. Hata olursa sessizce geçer.
   // ---------- Google Play ----------
   static Future<bool> _playAvailable() async {
@@ -306,13 +453,22 @@ class UpdateChecker {
       final tag = body['tag_name'] as String? ?? '';
       final latest = buildOfTag(tag);
       if (latest > 0 && !isDemo) _tag = tag;
+      // Seçilmiş güncelleme kuruldu (ya da artık yok): bekleme kaydı silinir
+      final pending = AppSettings.prefs.getInt(_kPending);
+      if (pending != null && (current >= pending || latest <= current)) {
+        await AppSettings.prefs.remove(_kPending);
+        await _bgClear(); // kalmış indirme ve dosyası silinir (kurulduysa yer kaplamasın)
+      }
       if (latest <= current) return;
       // Rıza metni güncellemesi bekliyorsa güncellemeyi rıza penceresi sunar (iki pencere üst üste çıkmasın)
       if (Kvkk.updateRequired) return;
 
       final notes = notesOf(body['body'] as String?);
       // Bu sürüm artık desteklenmiyorsa (ör. gizlilik metni / güvenlik değişikliği) "Sonra" gösterilmez
-      final forced = current < parseMinBuild(config);
+      // Kişi uygulama açıkken "Güncelle"yi seçip kapattıysa açılışta panel kapatılamaz (12 Ara 2026)
+      final unsupported = current < parseMinBuild(config);
+      final chosen = !unsupported && AppSettings.prefs.getInt(_kPending) != null;
+      final forced = unsupported || chosen;
       if (!context.mounted) return;
       final ok = await showModalBottomSheet<bool>(
         context: context,
@@ -320,10 +476,22 @@ class UpdateChecker {
         isDismissible: !forced,
         enableDrag: !forced,
         backgroundColor: Colors.transparent,
-        builder: (ctx) => PopScope(canPop: !forced, child: _UpdateSheet(tag: tag, notes: notes, forced: forced)),
+        builder: (ctx) =>
+            PopScope(canPop: !forced, child: _UpdateSheet(tag: tag, notes: notes, forced: forced, chosen: chosen)),
       );
       if (ok == true && context.mounted) {
-        await _downloadAndInstall(context, latest);
+        // Arka planda indirildiyse doğrulanıp kurulur; sürüyorsa bitmesi beklenir (iptal edilmez, yeniden indirilmez).
+        // Başarısızsa ya da yoksa uygulama içinde indirilir.
+        if (chosen) {
+          var st = await _bgStatus();
+          if (st != null && (st.$1 == 1 || st.$1 == 2 || st.$1 == 4) && context.mounted) st = await _waitBg(context);
+          final path = st?.$2;
+          if (st != null && st.$1 == 8 && path != null && await _installDownloaded(path)) return;
+          if (st != null && st.$1 == -1) return; // Vazgeç: indirme sürer, sonraki açılışta yine sorulur
+          if (st != null && st.$1 != 8 && st.$1 != 16) return; // hâlâ sürüyor (bekleme süresi doldu): sonra yine sorulur
+          await _bgClear();
+        }
+        if (context.mounted) await _downloadAndInstall(context, latest);
       }
     } catch (_) {
       // İnternet yoksa vb. sessizce geç.
@@ -474,11 +642,14 @@ class UpdateChecker {
 
 /// "Yeni güncelleme var" kartı: alttan açılır; sürüm rozeti ve madde madde yenilikler.
 class _UpdateSheet extends StatelessWidget {
-  const _UpdateSheet({required this.tag, required this.notes, required this.forced, this.moveUrl});
+  const _UpdateSheet({required this.tag, required this.notes, required this.forced, this.moveUrl, this.chosen = false});
 
   final String tag;
   final List<String> notes;
   final bool forced;
+
+  /// Kişi güncellemeyi uygulama açıkken seçti (kapatıp yeniden açtı): "desteklenmiyor" yerine kendi seçimi yazılır.
+  final bool chosen;
 
   /// Doluysa uygulama taşındı: notlar yerine açıklama, düğme bu adresi açar, pencere kapanmaz.
   final String? moveUrl;
@@ -567,8 +738,11 @@ class _UpdateSheet extends StatelessWidget {
                               'Devam etmek için yeni sürümü kur.',
                               'Aile ile Namaz is now on Google Play. Future updates will come from there. '
                               'Please install the new version to continue.')
-                          : t('Bu sürüm artık desteklenmiyor. Devam etmek için uygulamayı güncelle.',
-                              'This version is no longer supported. Please update the app to continue.'),
+                          : chosen
+                              ? t('Güncellemeyi seçtin. Devam etmek için güncellemeyi kur.',
+                                  'You chose to update. Please install the update to continue.')
+                              : t('Bu sürüm artık desteklenmiyor. Devam etmek için uygulamayı güncelle.',
+                                  'This version is no longer supported. Please update the app to continue.'),
                       style: const TextStyle(color: Color(0xFF78350F), fontSize: 13, height: 1.35),
                     ),
                   ),

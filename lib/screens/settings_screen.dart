@@ -623,8 +623,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   /// Değiştirmek de iki teyitle: cinsiyet ve ona uygun simge (kullanıcı kararı, 9 Ara 2026).
   Future<void> _pickGender() async {
+    // Cinsiyet bir kez seçilir ve değiştirilemez (kullanıcı kararı, 12 Ara 2026; geçiş 86): yalnız destek e-postasıyla
+    if (AppSettings.prefs.getString('cuma.myGender') != null) {
+      await showDialog<void>(
+        context: context,
+        builder: (_) => AlertDialog(
+          title: Text(t('Cinsiyet', 'Gender')),
+          content: Text(t(
+              '"Muaf" seçeneği bu bilgiye göre açılır. Cinsiyet uygulamadan değiştirilemez; yanlışsa ${AppConfig.supportEmail} adresine yaz.',
+              'The "Excused" option depends on this. Gender cannot be changed in the app; if it is wrong, email ${AppConfig.supportEmail}.')),
+          actions: [TextButton(onPressed: () => Navigator.pop(context), child: Text(t('Tamam', 'OK')))],
+        ),
+      );
+      return;
+    }
+    if (!await _solo) return; // ailede cinsiyeti reis onaylar
+    if (!mounted) return;
     final r = await GenderConfirmDialog.show(context, mandatory: false);
     if (r == null) return;
+    // Cinsiyetin kaynağı sunucu (12 Ara 2026, geçiş 80): yazılamazsa telefonda da değiştirilmez
+    try {
+      await Repo.setServerGender(r.$1);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(t('Cinsiyet kaydedilemedi. İnternet bağlantını kontrol edip yeniden dene.',
+                'Could not save your gender. Check your internet connection and try again.'))));
+      }
+      return;
+    }
     await CumaReminder.rememberGender(r.$1);
     await AppSettings.prefs.setString(CumaReminder.kIcon, r.$2);
     await AppSettings.prefs.setBool(CumaReminder.kAsked, true);
@@ -872,7 +899,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 FutureBuilder<bool>(
                   future: _solo,
                   builder: (_, snap) {
-                    if (snap.data != true) return const SizedBox.shrink();
+                    // Cinsiyet herkeste görünür (salt okunur; ailede reisin onayladığı, bireyselde kendi seçimi)
+                    if (snap.data != true && AppSettings.prefs.getString('cuma.myGender') == null) {
+                      return const SizedBox.shrink();
+                    }
                     final g = AppSettings.prefs.getString('cuma.myGender');
                     final ic = AppSettings.prefs.getString(CumaReminder.kIcon);
                     return Column(children: [
@@ -927,7 +957,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     const SizedBox(height: 8),
                     FilledButton.icon(
                       style: FilledButton.styleFrom(backgroundColor: AppColors.emerald),
-                      onPressed: () => UpdateChecker.install(context, _latest!),
+                      // Uygulama açıkken kurulmaz: kapanır, yeniden açılışta güncellenir (12 Ara 2026)
+                      onPressed: () => UpdateChecker.installOnRestart(context, _latest!, beforeClose: Repo.syncNow),
                       icon: const Icon(Icons.system_update, size: 18),
                       label: Text(t('Hemen Güncelle', 'Update Now')),
                     ),

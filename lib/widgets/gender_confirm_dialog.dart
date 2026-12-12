@@ -4,10 +4,12 @@ import '../lang.dart';
 import '../member_icon.dart';
 import '../models.dart';
 import '../theme.dart';
+import 'gender_lock_confirm.dart';
 
 /// Bireysel modda kişinin kendi cinsiyeti, iki teyitle (kullanıcı kararı, 9 Ara 2026): önce cinsiyet açıkça seçilir,
 /// sonra o cinsiyete uygun simge. İkisi seçilmeden kaydedilmez. [mandatory] iken kapatılamaz (açılışta: uygulama
-/// cinsiyet teyit edilmeden devam etmez). Dönüş: (cinsiyet, simge); kapatılırsa null. Bilgi yalnız telefonda tutulur.
+/// cinsiyet teyit edilmeden devam etmez). Dönüş: (cinsiyet, simge); kapatılırsa null. Cinsiyet hesaba (sunucuya)
+/// kaydedilir; aileye katılınca reis onaylar ve kilitlenir (geçiş 84). Kaydet'ten sonra ikinci teyit sorulur.
 class GenderConfirmDialog extends StatefulWidget {
   final bool mandatory;
   const GenderConfirmDialog({super.key, required this.mandatory});
@@ -38,8 +40,8 @@ class _GenderConfirmDialogState extends State<GenderConfirmDialog> {
         icon: const Icon(Icons.person_outline, color: AppColors.emerald, size: 32),
         title: Text(t('Cinsiyetin', 'Your gender'), style: const TextStyle(fontSize: 17)),
         content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(t('Kadınlar için "Muaf" seçeneği açılır. Bu bilgi yalnız bu telefonda tutulur.',
-              'The "Excused" option is available for women. This is kept only on this phone.')),
+          Text(t('Kadınlar için "Muaf" seçeneği açılır. Cinsiyetin hesabına kaydedilir ve sonradan değiştirilemez.',
+              'The "Excused" option is available for women. Your gender is saved to your account and cannot be changed later.')),
           const SizedBox(height: 12),
           Text(t('1. Cinsiyetin', '1. Your gender'), style: const TextStyle(fontWeight: FontWeight.bold)),
           Wrap(spacing: 6, children: [
@@ -80,7 +82,12 @@ class _GenderConfirmDialogState extends State<GenderConfirmDialog> {
           if (!widget.mandatory) TextButton(onPressed: () => Navigator.pop(context), child: Text(t('Vazgeç', 'Cancel'))),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: AppColors.emerald),
-            onPressed: ok ? () => Navigator.pop(context, (g, _icon!)) : null,
+            onPressed: ok
+                ? () async {
+                    if (!await confirmGenderLock(context, g, solo: true)) return;
+                    if (context.mounted) Navigator.pop(context, (g, _icon!));
+                  }
+                : null,
             child: Text(t('Kaydet', 'Save')),
           ),
         ],

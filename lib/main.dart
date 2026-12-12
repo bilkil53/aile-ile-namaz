@@ -27,6 +27,7 @@ Future<void> main() async {
     AppSettings.init(),
   ]);
   await LocalStore.cleanupLegacy();
+  await Notifications.markLegacyMuafWeek(); // eski sürümde başlamış Muaf haftası 5 gün kalır (Notifications.init'ten önce)
   unawaited(Notifications.init());
   // İnternet yokken uygulama açılışta beklemesin: oturum telefondan yüklenir, süresi dolmuş
   // oturumun yenilenmesi bağlantı gelince arka planda tamamlanır. En fazla 3 sn beklenir.

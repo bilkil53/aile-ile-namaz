@@ -129,7 +129,7 @@ class _TodayScreenState extends State<TodayScreen> {
 
   bool _canExcuse = true;
 
-  /// Muaf haftası (kullanıcının bugüne koyduğu 2 Muaf, o gün dahil 5 gün, bu telefonda): vakti girmiş boş vakitler (bugün ve
+  /// Muaf haftası (kullanıcının bugüne koyduğu 2 Muaf, o gün dahil 7 gün, bu telefonda): vakti girmiş boş vakitler (bugün ve
   /// sunucunun kabul ettiği önceki 2 gün) Muaf yazılır ki Karne puanı bozulmasın. Vakti girmemiş
   /// vakte yazılmaz; yazılan vakit dokunarak değiştirilebilir ve bu oturumda yeniden yazılmaz. Bugün 2 vakit
   /// Kıldı / Kılmadı işaretlenince hafta bozulur, yazım durur. Başka telefondaki işaret ezilmesin diye yalnız sunucudan yüklemeden sonra.
@@ -146,6 +146,8 @@ class _TodayScreenState extends State<TodayScreen> {
     try {
       // Hafta durumu önce sunucuyla eşitlenir (oturum kapanınca / telefon değişince kaybolmasın)
       if (await Repo.syncMuafWeek()) _muafDaysStale = true;
+      await Repo.confirmPendingBreak(); // uygulama 1 dk dolmadan kapandıysa bekleyen bozulmaya karar ver
+      if (Notifications.breakPending() != null) return; // bozulma kararı beklerken boş vakitlere Muaf yazılmaz
       // Durum başka telefondan geldiyse bugün ve dün önce sunucudan okunur: oradaki işaretlerin (ilk Muaf,
       // sonradan Kıldı) üstüne eski kopyayla Muaf yazılmasın. Okunamazsa bu tur yazılmaz, sonraki tur dener.
       if (_muafDaysStale) {
@@ -230,8 +232,8 @@ class _TodayScreenState extends State<TodayScreen> {
     if (!_excusedWarned) {
       _excusedWarned = true;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(t('⚠️ Ailede erkek olarak kayıtlısın; "Muaf" işaretin kaydedilmedi, vakit Bekliyor\'a döndü.',
-            '⚠️ You are recorded as male in your family; your "Excused" mark was not saved and the prayer is back to Pending.')),
+        content: Text(t('⚠️ "Muaf" yalnız kadın olarak kayıtlı (ailede reisin teyit ettiği) kişide kaydedilir; işaretin kaydedilmedi, vakit Bekliyor\'a döndü.',
+            '⚠️ "Excused" is saved only for people recorded as female (confirmed by the head of family in a family); your mark was not saved and the prayer is back to Pending.')),
         duration: const Duration(seconds: 6),
       ));
     }

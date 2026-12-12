@@ -61,15 +61,28 @@ void main() {
     expect(b(l, 'week_full').value, 1);
   });
 
-  test('Muaf gün (5 vakit Muaf) hedeften düşer: 5 gün Muaf + 2 tam gün = 2/2 kazanılır', () {
+  test('Muaf haftası (kadın kayıtlı): içinde Muaf olan hafta tamamen hesap dışı; erkek kayıtlıda Muaf gün hedeften düşer', () {
     final data = {
       for (var i = 0; i < 7; i++) k(mon.add(Duration(days: i))): all(i < 5 ? PrayerStatus.excused : PrayerStatus.prayed),
     };
+    // 12 Ara 2026: kadın kayıtlıda hafta dışarı (hedef 0, ne kazanılır ne kaçırılır, '🌙 Muaf haftası')
     final l = KarneBadges(data, now: sun, female: true).all();
     for (final id in ['week_fajr', 'week_full']) {
-      expect(b(l, id).target, 2, reason: id);
-      expect(b(l, id).earned, isTrue, reason: id);
-      expect(b(l, id).muaf, isFalse, reason: id);
+      expect(b(l, id).target, 0, reason: id);
+      expect(b(l, id).muaf, isTrue, reason: id);
+      expect(b(l, id).note, contains('🌙'), reason: id);
+    }
+    // Tek bir Muaf vakti (yanlış dokunuş) haftayı dışarı almaz; günde 2 Muaf alır
+    final one = {k(mon): all(PrayerStatus.prayed)..['asr'] = PrayerStatus.excused};
+    expect(b(KarneBadges(one, now: sun, female: true).all(), 'week_full').muaf, isFalse);
+    final two = {k(mon): all(PrayerStatus.prayed)..['asr'] = PrayerStatus.excused..['isha'] = PrayerStatus.excused};
+    expect(b(KarneBadges(two, now: sun, female: true).all(), 'week_full').muaf, isTrue);
+    expect(karneMuafWeeks(one), isEmpty);
+    // Kadın kayıtlı olmayanda (eski Muaf kayıtları) eski kural: Muaf gün hedeften düşer, 2/2 kazanılır
+    final lm = KarneBadges(data, now: sun).all();
+    for (final id in ['week_fajr', 'week_full']) {
+      expect(b(lm, id).target, 2, reason: id);
+      expect(b(lm, id).earned, isTrue, reason: id);
     }
     // 4 Muaf + 1 boş vakit: tam gün değil, Muaf gün de değil (boş vakit yükümlülükte kalır)
     final half = all(PrayerStatus.excused)..['isha'] = PrayerStatus.none;
@@ -103,6 +116,22 @@ void main() {
     expect(b(m2, 'week_full').earned, isTrue);
     expect(b(m2, 'week_full').note, isEmpty);
     expect(b(KarneBadges(mix, now: sun, female: true).all(), 'week_full').note, isNotEmpty);
+  });
+
+  test('Karne puanı: Muaf haftaları (Pzt–Paz) hesap dışı', () {
+    final prev = mon.subtract(const Duration(days: 7)); // 30 Kasım haftası: Muaf'sız, hepsi kılınmadı
+    final data = {
+      for (var i = 0; i < 7; i++) k(prev.add(Duration(days: i))): all(PrayerStatus.missed),
+      k(mon): all(PrayerStatus.excused), // bu hafta pazartesi Muaf
+      k(mon.add(const Duration(days: 1))): all(PrayerStatus.missed),
+    };
+    final days = [for (var i = 0; i < 14; i++) prev.add(Duration(days: i))];
+    final weeks = karneMuafWeeks(data);
+    expect(weeks, {karneWeekKey(mon)});
+    expect(karneWeekKey(sun), karneWeekKey(mon));
+    // Muaf haftası dışarı: yalnız geçen haftanın 35 vakti sayılır
+    expect(karneScore(data, days, now: sun, muafWeeks: weeks), (0, 35));
+    expect(karneScore(data, days, now: sun).$2, 35 + 30); // dışarı alınmazsa bu haftanın kılınmadıları da sayılır
   });
 
   test('Cuma toplamı üst üste olmasa da sayılır', () {
@@ -170,11 +199,38 @@ void main() {
     expect(b(KarneBadges(mixed, now: sun).all(), 'comeback').earned, isTrue);
   });
 
-  test('Kandil yalnız kendi haftasında görünür', () {
-    DiniGunler.setEventsForTest([DiniGunEvent(gun('kadir'), DateTime(2026, 12, 10))]);
-    expect(KarneBadges({}, now: sun).all().any((x) => x.id == 'kandil'), isTrue);
-    expect(KarneBadges({}, now: mon).all().any((x) => x.id == 'kandil'), isTrue); // o hafta, gün gelmeden
-    expect(KarneBadges({}, now: DateTime(2026, 12, 14)).all().any((x) => x.id == 'kandil'), isFalse);
+  test('Kandil yalnız kandil günü ve ertesi gün görünür', () {
+    DiniGunler.setEventsForTest([DiniGunEvent(gun('regaib'), DateTime(2026, 12, 10))]);
+    bool has(DateTime d) => KarneBadges({}, now: d).all().any((x) => x.id == 'kandil');
+    expect(has(DateTime(2026, 12, 9)), isFalse); // gün gelmeden
+    expect(has(DateTime(2026, 12, 10)), isTrue);
+    expect(has(DateTime(2026, 12, 11)), isTrue);
+    expect(has(DateTime(2026, 12, 12)), isFalse);
+    final n1 = b(KarneBadges({}, now: DateTime(2026, 12, 10)).all(), 'kandil').note;
+    final n2 = b(KarneBadges({}, now: DateTime(2026, 12, 11)).all(), 'kandil').note;
+    expect(n1, isNotEmpty);
+    expect(n2, isNot(n1)); // bugün / dün ayrı yazılır
+  });
+
+  test('Kandil rozeti Muaf haftasında hesap dışı (kadın kayıtlı)', () {
+    DiniGunler.setEventsForTest([DiniGunEvent(gun('regaib'), DateTime(2026, 12, 10))]);
+    final data = {k(DateTime(2026, 12, 8)): {for (final p in prayerKeys) p: PrayerStatus.excused}};
+    final f = b(KarneBadges(data, now: DateTime(2026, 12, 11), female: true).all(), 'kandil');
+    expect(f.muaf, isTrue);
+    expect(f.note, contains('🌙'));
+    expect(b(KarneBadges(data, now: DateTime(2026, 12, 11)).all(), 'kandil').muaf, isFalse); // erkek kayıtlıda Muaf notu yok
+  });
+
+  test('Üç Aylar rozeti Muaf haftasını saymaz (kadın kayıtlı)', () {
+    DiniGunler.setEventsForTest([DiniGunEvent(gun('uc_aylar'), DateTime(2026, 12, 7))]);
+    final data = {
+      k(DateTime(2026, 12, 7)): all(PrayerStatus.prayed),
+      k(DateTime(2026, 12, 8)): all(PrayerStatus.excused),
+    };
+    int v(bool f) => b(KarneBadges(data, now: DateTime(2026, 12, 9), female: f).all(), 'uc_aylar_2026').value;
+    expect(v(true), 0); // hafta tamamen hesap dışı: 0/0 → %0, eksik sayılmaz
+    expect(v(false), lessThan(100));
+    expect(b(KarneBadges(data, now: DateTime(2026, 12, 9), female: true).all(), 'uc_aylar_2026').note, contains('🌙'));
   });
 
   test('Ramazan rozeti bayramla kaybolur', () {
@@ -194,7 +250,7 @@ void main() {
     expect(k1, 'week_fajr@2026-12-07');
     expect(k2, isNot(k1));
     DiniGunler.setEventsForTest([DiniGunEvent(gun('kadir'), DateTime(2026, 12, 10))]);
-    final l = KarneBadges({}, now: sun).all();
+    final l = KarneBadges({}, now: DateTime(2026, 12, 11)).all();
     expect(b(l, 'kandil').key, 'kandil@2026-12-10');
     expect(b(l, 'journey').key, 'journey:0');
   });

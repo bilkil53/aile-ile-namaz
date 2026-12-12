@@ -56,6 +56,18 @@ Future<void> passStartupDialogs(WidgetTester t, Finder home) async {
       await settle(t, 6);
       continue;
     }
+    // Cinsiyet kilidi ikinci onayı ("Evet, Erkek (3)"): düğme 3 sn sonra açılır (12 Ara 2026); beklenip basılır
+    final lock = find.descendant(of: find.byType(AlertDialog), matching: find.textContaining(L('Evet, ', 'Yes, ')));
+    if (lock.evaluate().isNotEmpty) {
+      // Gerçek cihazda geri sayım gerçek zamanlı: 3 sn'den uzun beklenir, sayaç (parantez) kalkana kadar
+      for (var i = 0; i < 20 && find.descendant(of: find.byType(AlertDialog), matching: find.textContaining('(')).evaluate().isNotEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        await settle(t, 2);
+      }
+      await t.tap(find.descendant(of: find.byType(AlertDialog), matching: find.textContaining(L('Evet, ', 'Yes, '))).last);
+      await settle(t, 6);
+      continue;
+    }
     // Bireyselde zorunlu cinsiyet teyidi (cinsiyet + uygun simge; kapatılamaz): Erkek ve ilk simge seçilir
     final gender = find.text(L('1. Cinsiyetin', '1. Your gender'));
     if (gender.evaluate().isNotEmpty) {

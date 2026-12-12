@@ -88,6 +88,9 @@ const _enMeanings = <String, String>{
       "The Eid that recalls the submission of Prophet Abraham (Ibrahim). The sacrifice is offered to draw closer to Allah and to share; its meat is shared with relatives, neighbours and those in need. The takbirs of tashriq continue until Asr on the 4th day of Eid.",
 };
 
+/// Kandiller: Karne rozeti ve Bugün kartı kandil günü ile ertesi gün ("Dün … idi") gösterilir.
+const kandilKeys = {'regaib', 'mirac', 'berat', 'mevlid', 'kadir'};
+
 const diniGunler = <DiniGun>[
   DiniGun('hicri_yilbasi', 'Hicri Yılbaşı', '🌙', 1, 1,
       'Hz. Peygamber\'in (s.a.s.) Mekke\'den Medine\'ye hicretiyle başlayan hicri takvimde yeni bir yıl. '
@@ -269,6 +272,12 @@ class DiniGunler {
 
   @visibleForTesting
   static void setEventsForTest(List<DiniGunEvent> e) => _events = e;
+
+  /// Dün idrak edilen kandil (Bugün kartında "Dün akşam … idi"; kullanıcı kararı, 12 Ara 2026).
+  static DiniGun? kandilYesterday(DateTime day) {
+    final d = DateTime(day.year, day.month, day.day - 1); // yaz/kış saati geçişinde de takvim günü
+    return _events.where((e) => kandilKeys.contains(e.gun.key) && _d(e.date) == d).map((e) => e.gun).firstOrNull;
+  }
 
   /// Bugün idrak edilen (bayram dışı) mübarek gün/gece.
   static DiniGun? specialOn(DateTime day) {
