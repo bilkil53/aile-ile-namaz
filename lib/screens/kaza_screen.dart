@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../data.dart';
 import '../lang.dart';
+import '../local_store.dart';
 import '../member_icon.dart';
 import '../models.dart';
 import '../pro.dart';
@@ -43,6 +44,7 @@ class _KazaScreenState extends State<KazaScreen> {
   void initState() {
     super.initState();
     Pro.changed.addListener(_proRebuild);
+    LocalStore.queueChanged.addListener(_proRebuild); // telefon / bulut işareti
     _load();
   }
 
@@ -187,6 +189,7 @@ class _KazaScreenState extends State<KazaScreen> {
   @override
   void dispose() {
     Pro.changed.removeListener(_proRebuild);
+    LocalStore.queueChanged.removeListener(_proRebuild);
     super.dispose();
   }
 
@@ -358,6 +361,25 @@ class _KazaScreenState extends State<KazaScreen> {
         ]),
       );
 
+  /// Sessiz senkron işareti (Bugün sekmesindekiyle aynı): telefon = bu türün son değişikliği telefonda bekliyor
+  /// (internet gelince kendiliğinden gider), bulut = buluta kaydedildi. Uyarı göstermez; dokununca kısa açıklama.
+  Widget _syncMark(String type) {
+    final pending = LocalStore.isKazaPending(type);
+    return Tooltip(
+      message: pending ? t('Telefonda bekliyor; internet gelince kendiliğinden buluta gider', 'Waiting on the phone; it goes to the cloud automatically when online') : t('Buluta kaydedildi', 'Saved to the cloud'),
+      triggerMode: TooltipTriggerMode.tap,
+      child: Padding(
+        padding: const EdgeInsets.only(left: 6),
+        child: Icon(
+          pending ? Icons.phone_android : Icons.cloud_done,
+          size: 12,
+          color: pending ? AppColors.goldContainer : Colors.white.withValues(alpha: 0.85), // bekleyen altın sarısı
+          semanticLabel: pending ? t('Telefonda bekliyor', 'Waiting on the phone') : t('Buluta kaydedildi', 'Saved to the cloud'),
+        ),
+      ),
+    );
+  }
+
   Widget _row((String, String, String, String) row) {
     final (type, label, _, rekat) = row;
     final (owed, done) = _of(type);
@@ -382,7 +404,13 @@ class _KazaScreenState extends State<KazaScreen> {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(label, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppColors.onCard)),
-              Text(t('$rekat | Kılınan: ${_n(done)}', '$rekat | Done: ${_n(done)}'), style: const TextStyle(fontSize: 12, color: AppColors.onCardMuted)),
+              Row(children: [
+                Flexible(
+                  child: Text(t('$rekat | Kılınan: ${_n(done)}', '$rekat | Done: ${_n(done)}'),
+                      style: const TextStyle(fontSize: 12, color: AppColors.onCardMuted)),
+                ),
+                if (!isGuest && !Pro.isDemo) _syncMark(type),
+              ]),
             ]),
           ),
           IconButton(

@@ -3,7 +3,7 @@ import 'package:aile_ile_namaz/settings.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Ayarlar'daki "Verilerin" kutusunun dayandığı bilgiler.
+/// Bekleyen kayıt bilgileri (vakit ve kaza satırlarındaki telefon / bulut işareti).
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -26,5 +26,13 @@ void main() {
     await LocalStore.markSynced('prayer');
     expect(LocalStore.lastSynced('prayer'), isNotNull);
     expect(LocalStore.isUserKey('sync.prayer'), isTrue); // başka hesap girince silinir
+  });
+
+  test('Kaza türünün bekleyen değişikliği türe göre bilinir', () async {
+    expect(LocalStore.isKazaPending('FAJR'), isFalse);
+    await LocalStore.enqueue({'t': 'kaza', 'type': 'FAJR', 'o': 3, 'c': 1});
+    expect(LocalStore.isKazaPending('FAJR'), isTrue);
+    expect(LocalStore.isKazaPending('DHUHR'), isFalse);
+    expect(LocalStore.isPrayerPending('2026-11-09', 'fajr'), isFalse); // kaza, vakit işareti sayılmaz
   });
 }

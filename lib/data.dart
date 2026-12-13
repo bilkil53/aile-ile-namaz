@@ -684,7 +684,7 @@ class Repo {
 
   static final Map<String, Timer> _writeTimers = {};
 
-  /// Bekleme süresi (20 sn) dolmamış, birazdan gönderilecek namaz işareti sayısı (Ayarlar'daki
+  /// Bekleme süresi (20 sn) dolmamış, birazdan gönderilecek namaz işareti sayısı (eskiden Ayarlar'daki
   /// "Verilerin" kutusu bunları "telefonda bekliyor" saymaz).
   static int scheduledPrayers() => LocalStore.queue()
       .where((o) => o['t'] == 'prayer' && _writeTimers.containsKey('${o['date']}|${o['key']}'))

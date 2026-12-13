@@ -50,7 +50,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   int? _latest;
   String _notes = '';
   bool _checking = false;
-  bool _syncing = false;
   bool _gpsBusy = false;
   bool _exact = true;
 
@@ -60,20 +59,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   void dispose() {
-    LocalStore.queueChanged.removeListener(_queueRebuild);
     Pro.changed.removeListener(_proRebuild);
     super.dispose();
-  }
-
-  /// Bekleyen kayıt sayısı değişince senkron satırı yenilenir (açıkken de güncel kalsın).
-  void _queueRebuild() {
-    if (mounted) setState(() {});
   }
 
   @override
   void initState() {
     super.initState();
-    LocalStore.queueChanged.addListener(_queueRebuild);
     Pro.changed.addListener(_proRebuild);
     Notifications.exactAllowed().then((v) {
       if (mounted) setState(() => _exact = v);
@@ -196,17 +188,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     } else if (r.$1 <= _build) {
       _toast(t('Uygulaman güncel ✓', 'Your app is up to date ✓'));
     }
-  }
-
-  Future<void> _sync() async {
-    setState(() => _syncing = true);
-    final sent = await Repo.syncNowCount();
-    if (!mounted) return;
-    setState(() => _syncing = false);
-    final left = LocalStore.pendingCount;
-    _toast(left == 0
-        ? (sent > 0 ? t('$sent işaretin gönderildi ✓', '$sent marks sent ✓') : t('Tüm işaretlerin zaten kaydedildi ✓', 'All your marks are already saved ✓'))
-        : t('$left işaretin henüz gönderilemedi. İnternet gelince kendiliğinden gider.', '$left marks not sent yet. They will be sent automatically when online.'));
   }
 
   Future<void> _gps() async {
@@ -658,99 +639,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (mounted) setState(() {});
   }
 
-  /// "Verilerin" kutusu: hangi veri nerede (bulut / telefon), en son ne zaman gönderildi, bekleyen var mı.
-  Widget _dataBox(String email) {
-    final white70 = Colors.white.withValues(alpha: 0.75);
-    // Yeni işaretler 20 sn bekleyip gönderilir: bunlar "birazdan gönderilecek", gerçekten
-    // bekleyenler (internet yok, gönderilemedi) "telefonda bekliyor" sayılır.
-    final soon = Repo.scheduledPrayers();
-    final pPrayer = LocalStore.pendingOf('prayer') - soon, pKaza = LocalStore.pendingOf('kaza');
-    final pending = pPrayer + pKaza;
-    String when(DateTime? d) {
-      if (d == null) return t('henüz gönderim yok', 'nothing sent yet');
-      final now = DateTime.now();
-      // Takvim günü farkı UTC üzerinden: yaz saati geçişinde 23/25 saatlik gün yanlış sonuç vermez
-      final days = DateTime.utc(now.year, now.month, now.day).difference(DateTime.utc(d.year, d.month, d.day)).inDays;
-      final hm = DateFormat('HH:mm').format(d);
-      if (days == 0) return t('bugün $hm', 'today $hm');
-      if (days == 1) return t('dün $hm', 'yesterday $hm');
-      return '${DateFormat('d MMMM', Lang.code).format(d)} $hm';
-    }
-
-    String state(int n, [int soonN = 0]) => n > 0
-        ? t('$n kayıt telefonda bekliyor', '$n waiting on the phone')
-        : soonN > 0
-            ? t('Birazdan gönderilecek', 'Sending shortly')
-            : t('Bulutta ✓', 'In the cloud ✓');
-    Widget row(IconData icon, String label, String value, {String? sub, bool warn = false}) => Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Icon(icon, size: 18, color: Colors.white),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(label, style: const TextStyle(fontSize: 13, color: Colors.white, fontWeight: FontWeight.w600)),
-                if (sub != null) Text(sub, style: TextStyle(fontSize: 11, color: white70)),
-              ]),
-            ),
-            const SizedBox(width: 8),
-            Flexible(
-              child: Text(value,
-                  textAlign: TextAlign.right,
-                  style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: warn ? AppColors.goldContainer : Colors.white)),
-            ),
-          ]),
-        );
-
-    return Container(
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
-      ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          const Icon(Icons.cloud_outlined, size: 18, color: Colors.white),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(t('Verilerin', 'Your data'),
-                style: const TextStyle(fontSize: 14, color: Colors.white, fontWeight: FontWeight.bold)),
-          ),
-          if (_syncing)
-            const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)),
-        ]),
-        Divider(color: Colors.white.withValues(alpha: 0.18), height: 14),
-        row(Icons.mosque_outlined, t('Namaz işaretleri', 'Prayer marks'), state(pPrayer, soon),
-            sub: t('Son gönderim: ', 'Last sent: ') + when(LocalStore.lastSynced('prayer')), warn: pPrayer > 0),
-        row(Icons.calendar_month_outlined, t('Kaza kayıtları', 'Kaza records'), state(pKaza),
-            sub: t('Son gönderim: ', 'Last sent: ') + when(LocalStore.lastSynced('kaza')), warn: pKaza > 0),
-        row(Icons.phone_android, t('Telefonda bekleyen', 'Waiting on the phone'),
-            pending == 0 ? t('Yok', 'None') : t('$pending kayıt', '$pending records'),
-            sub: pending == 0 ? null : t('İnternet gelince kendiliğinden gönderilir', 'Sent automatically when online'),
-            warn: pending > 0),
-        Divider(color: Colors.white.withValues(alpha: 0.18), height: 14),
-        if (email.trim().isNotEmpty)
-          Text(
-              t('Kayıtların $email hesabına bağlı; telefon değişse de kaybolmaz.',
-                  'Your records are linked to $email; they are not lost if you change phones.'),
-              style: TextStyle(fontSize: 11, color: white70)),
-        Align(
-          alignment: Alignment.centerRight,
-          child: TextButton.icon(
-            onPressed: _syncing ? null : _sync,
-            icon: const Icon(Icons.sync, size: 16, color: Colors.white),
-            label: Text(_syncing ? t('Gönderiliyor…', 'Sending…') : t('Şimdi eşitle', 'Sync now'),
-                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-          ),
-        ),
-      ]),
-    );
-  }
-
   Widget _title(String t) => Text(t, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.white));
 
   Widget _tapRow(String label, IconData icon, VoidCallback onTap, {String? sub, Widget? trailing, Color? color}) => InkWell(
@@ -817,9 +705,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ]),
               const SizedBox(height: 10),
               if (guest)
-                Text(syncText, style: const TextStyle(fontSize: 13, color: Colors.white, fontWeight: FontWeight.w600))
-              else
-                _dataBox(email),
+                Text(syncText, style: const TextStyle(fontSize: 13, color: Colors.white, fontWeight: FontWeight.w600)),
               const SizedBox(height: 6),
               if (guest)
                 _whiteBtn(t('Google ile Giriş Yap', 'Sign in with Google'), () async {

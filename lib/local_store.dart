@@ -350,7 +350,7 @@ class LocalStore {
     return (jsonDecode(raw) as List).cast<Map<String, dynamic>>();
   }
 
-  /// Bekleyen kayıtlar değişince artar (ekrandaki ⏳ / ☁️✓ simgesi sessizce güncellensin).
+  /// Bekleyen kayıtlar değişince artar (vakit ve kaza satırlarındaki telefon / bulut işareti sessizce güncellensin).
   static final queueChanged = ValueNotifier<int>(0);
 
   static Future<void> saveQueue(List<Map<String, dynamic>> q) async {
@@ -362,6 +362,9 @@ class LocalStore {
   /// Bu vaktin işareti henüz buluta gönderilmedi mi (telefonda bekliyor mu)?
   static bool isPrayerPending(String date, String key) =>
       queue().any((o) => o['t'] == 'prayer' && o['date'] == date && o['key'] == key);
+
+  /// Bu kaza türünün son değişikliği henüz buluta gönderilmedi mi (Kaza ekranındaki telefon / bulut işareti)?
+  static bool isKazaPending(String type) => queue().any((o) => o['t'] == 'kaza' && o['type'] == type);
 
   static Future<void> enqueue(Map<String, dynamic> op) async {
     final q = queue();
@@ -379,7 +382,7 @@ class LocalStore {
   /// Kuyrukta bekleyen işlem sayısı türe göre: 'prayer' (namaz işareti) ya da 'kaza'.
   static int pendingOf(String type) => queue().where((o) => o['t'] == type).length;
 
-  /// Bu türden bir kaydın buluta en son başarıyla yazıldığı an (Ayarlar'daki "Verilerin" kutusu).
+  /// Bu türden bir kaydın buluta en son başarıyla yazıldığı an (eskiden Ayarlar'daki "Verilerin" kutusu; 13 Ara 2026'da kaldırıldı, değer yazılmaya devam eder).
   static Future<void> markSynced(String type) async {
     await AppSettings.prefs.setInt('sync.$type', DateTime.now().millisecondsSinceEpoch);
     queueChanged.value++; // açık olan Ayarlar ekranı saati hemen güncellesin

@@ -221,7 +221,7 @@ class _TodayScreenState extends State<TodayScreen> {
 
   Map<String, PrayerStatus> get _current => _showYesterday ? _yesterday : _today;
 
-  /// Bekleyen kayıtlar değişti: vakitlerin ⏳ / ☁️✓ simgesi yenilenir (uyarı gösterilmez).
+  /// Bekleyen kayıtlar değişti: vakitlerin telefon / bulut işareti yenilenir (uyarı gösterilmez).
   void _onQueue() {
     if (mounted) setState(() {});
   }
@@ -620,8 +620,8 @@ class _TodayScreenState extends State<TodayScreen> {
     );
   }
 
-  /// Sessiz senkron işareti: ⏳ telefonda bekliyor (internet gelince kendiliğinden gider) /
-  /// ☁️✓ buluta kaydedildi. Uyarı göstermez; dokununca kısa açıklama verir.
+  /// Sessiz senkron işareti: telefon simgesi = telefonda bekliyor (internet gelince kendiliğinden gider) /
+  /// bulut = buluta kaydedildi (13 Ara 2026: saat simgesi "vakit bekliyor" ile karışıyordu). Uyarı göstermez; dokununca kısa açıklama verir.
   Widget _syncMark(String key) {
     final day = _showYesterday ? _yesterdayStr() : todayStr();
     final pending = LocalStore.isPrayerPending(day, key);
@@ -631,9 +631,9 @@ class _TodayScreenState extends State<TodayScreen> {
       child: Padding(
         padding: const EdgeInsets.only(left: 6),
         child: Icon(
-          pending ? Icons.schedule : Icons.cloud_done,
+          pending ? Icons.phone_android : Icons.cloud_done,
           size: 12,
-          color: Colors.white.withValues(alpha: pending ? 0.6 : 0.85),
+          color: pending ? AppColors.goldContainer : Colors.white.withValues(alpha: 0.85), // bekleyen altın sarısı
           semanticLabel: pending ? t('Telefonda bekliyor', 'Waiting on the phone') : t('Buluta kaydedildi', 'Saved to the cloud'),
         ),
       ),
