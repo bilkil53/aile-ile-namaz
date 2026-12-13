@@ -411,7 +411,11 @@ begin
       select owner_id into ow9 from public.pools where id = p;
       select m.user_id into c9 from public.pool_members m where m.pool_id = p and m.user_id <> ow9 limit 1;
       delete from public.pool_events where sender_id = c9 and event_type = 'GENDER_REQUEST';
-      update public.pool_members set icon = '👧🎀' where pool_id = p and user_id = c9;
+      -- Üye teyitsiz başlar: 86'da reis onayı simge değişince düşmez, bu yüzden teyit tetikleyici kapalıyken silinir
+      -- (alt işlemde; geri alınır). Gerçekte reis onaylı üye varken test kurulamıyordu (13 Ara 2026)
+      alter table public.pool_members disable trigger pool_members_gender_confirm;
+      update public.pool_members set gender_confirmed_at = null, icon = '👧🎀' where pool_id = p and user_id = c9;
+      alter table public.pool_members enable trigger pool_members_gender_confirm;
       insert into public.pool_events (pool_id, sender_id, event_type, target_id, created_at)
         values (p, c9, 'GENDER_REQUEST', ow9, now() - interval '11 minutes'); -- ulaşmamış eski olay
       perform set_config('request.jwt.claims', json_build_object('sub', c9, 'role', 'authenticated')::text, true);
