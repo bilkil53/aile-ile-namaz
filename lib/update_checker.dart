@@ -238,7 +238,7 @@ class UpdateChecker {
 
   static Future<int> currentBuild() async => buildOf((await PackageInfo.fromPlatform()).buildNumber);
 
-  /// Ayarlar'daki "Hemen Güncelle" için.
+  /// Zorunlu güncelleme penceresi (rıza metni yenilenince) için; Ayarlar [installOnRestart] kullanır.
   static Future<void> install(BuildContext context, int version) =>
       isPlay ? _playUpdate(context) : _downloadAndInstall(context, version);
 

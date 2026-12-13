@@ -830,25 +830,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ),
               const SizedBox(height: 6),
+              // Güncelleme varsa yalnız sarı işaret (üstte) ve düğme: ayrıntı yok, ayrıntıyı yeniden başlatırken gelen
+              // güncelleme ekranı veriyor (kullanıcı kararı, 13 Ara 2026)
               if (hasUpdate)
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(color: AppColors.goldContainer, borderRadius: BorderRadius.circular(14)),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(t('Yeni Güncelleme Hazır 🎉', 'New Update Ready 🎉'),
-                        style: TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF78350F))),
-                    if (_notes.isNotEmpty)
-                      Text(_notes, maxLines: 6, overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 12, color: Color(0xFF78350F))),
-                    const SizedBox(height: 8),
-                    FilledButton.icon(
-                      style: FilledButton.styleFrom(backgroundColor: AppColors.emerald),
-                      // Uygulama açıkken kurulmaz: kapanır, yeniden açılışta güncellenir (12 Ara 2026)
-                      onPressed: () => UpdateChecker.installOnRestart(context, _latest!, beforeClose: Repo.syncNow),
-                      icon: const Icon(Icons.system_update, size: 18),
-                      label: Text(t('Hemen Güncelle', 'Update Now')),
-                    ),
-                  ]),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(backgroundColor: AppColors.gold, foregroundColor: const Color(0xFF78350F)),
+                    // Uygulama açıkken kurulmaz: kapanır, yeniden açılışta güncellenir (12 Ara 2026)
+                    onPressed: () => UpdateChecker.installOnRestart(context, _latest!, beforeClose: Repo.syncNow),
+                    icon: const Icon(Icons.system_update, size: 18),
+                    label: Text(t('Güncelle', 'Update'), style: const TextStyle(fontWeight: FontWeight.bold)),
+                  ),
                 )
               else
                 Align(
