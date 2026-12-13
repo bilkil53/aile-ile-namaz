@@ -377,6 +377,7 @@ class Repo {
       return false;
     }
     final seq = _muafPushSeq, gen = _muafGen;
+    final local = Notifications.muafState();
     try {
       final row = await supa
           .from('muaf_week')
@@ -384,8 +385,11 @@ class Repo {
           .eq('user_id', uid)
           .maybeSingle()
           .timeout(const Duration(seconds: 8));
-      // Okuma sürerken hesap değiştiyse ya da bu telefonda işaret konduysa cevap kullanılmaz
-      if (isGuest || myId != uid || seq != _muafPushSeq || gen != _muafGen || (AppSettings.prefs.getBool(_kMuafDirty) ?? false)) {
+      // Okuma sürerken hesap değiştiyse ya da bu telefonda işaret konduysa cevap kullanılmaz. Telefondaki durum
+      // okuma sırasında değiştiyse de (ör. açılışta Muaf'a dokunup yeni hafta başladı; gönderim işareti bundan biraz
+      // sonra konur) bayat cevap yeni haftanın üstüne yazılmaz (13 Ara 2026, ana v1.36 hafta başı hatası)
+      if (isGuest || myId != uid || seq != _muafPushSeq || gen != _muafGen || (AppSettings.prefs.getBool(_kMuafDirty) ?? false) ||
+          Notifications.muafState() != local) {
         return false;
       }
       if (row == null) {
