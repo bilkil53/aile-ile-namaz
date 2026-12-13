@@ -233,6 +233,27 @@ void main() {
     expect(b(KarneBadges(data, now: DateTime(2026, 12, 9), female: true).all(), 'uc_aylar_2026').note, contains('🌙'));
   });
 
+  test('Ramazan rozeti Muaf haftasını tamamen saymaz (kadın kayıtlı)', () {
+    // Ramazan pazartesi 2026-11-02, bayram 2026-12-02 (30 gün). İkinci hafta (9-15 Kasım) Muaf haftası.
+    DiniGunler.setEventsForTest([
+      DiniGunEvent(gun('ramazan'), DateTime(2026, 11, 2)),
+      DiniGunEvent(gun('ramazan_bayrami'), DateTime(2026, 12, 2)),
+    ]);
+    final data = {
+      for (var d = 2; d <= 8; d++) k(DateTime(2026, 11, d)): all(PrayerStatus.prayed),
+      k(DateTime(2026, 11, 10)): all(PrayerStatus.excused),
+      k(DateTime(2026, 11, 11)): all(PrayerStatus.prayed), // Muaf haftasında kılınan da sayılmaz
+    };
+    final f = b(KarneBadges(data, now: DateTime(2026, 11, 12), female: true).all(), 'ramazan_2026');
+    expect(f.value, 7);
+    expect(f.target, 30 - 7); // Muaf haftasının 7 günü hedeften düşer
+    expect(f.note, contains('🌙'));
+    final m = b(KarneBadges(data, now: DateTime(2026, 11, 12)).all(), 'ramazan_2026');
+    expect(m.value, 8); // erkek kayıtlıda hafta düşmez
+    expect(m.target, 29); // yalnız Muaf günü (10 Kasım) düşer
+    expect(m.note, isEmpty);
+  });
+
   test('Ramazan rozeti bayramla kaybolur', () {
     DiniGunler.setEventsForTest([
       DiniGunEvent(gun('ramazan'), DateTime(2026, 11, 1)),

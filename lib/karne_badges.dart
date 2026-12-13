@@ -224,16 +224,25 @@ class KarneBadges {
       final end0 = (bayram ?? ram.add(const Duration(days: 30))).subtract(const Duration(days: 1));
       if (!today.isAfter(end0)) {
         final total = today.difference(ram).inDays + 1;
-        var full = 0, muaf = 0;
-        for (var d = ram; !d.isAfter(today); d = d.add(const Duration(days: 1))) {
+        // Kadın kayıtlıda Muaf haftasına düşen günler tamamen hesap dışı (haftalık ve Üç Aylar rozetiyle aynı kural,
+        // 13 Ara 2026): ne sayılır ne hedefte kalır. Erkek kayıtlıda Muaf olmaz; yine de Muaf günü hedeften düşer.
+        final mw = female ? karneMuafWeeks(data) : const <String>{};
+        bool outOf(DateTime d) => mw.contains(karneWeekKey(d));
+        var full = 0, muaf = 0, skipped = 0;
+        for (var d = ram; !d.isAfter(end0); d = d.add(const Duration(days: 1))) {
+          if (outOf(d)) {
+            skipped++;
+            continue;
+          }
+          if (d.isAfter(today)) continue;
           if (fullDay(d)) full++;
           if (muafDay(d)) muaf++;
         }
         final span = end0.difference(ram).inDays + 1;
-        final days = span - muaf; // Muaf günler hedeften düşer
+        final days = span - skipped - muaf;
         out.add(KarneBadge('ramazan_${ram.year}', '🌙', t('Ramazan Rozeti', 'Ramadan Badge'),
             t('Ramazan boyunca her gün 5 vakit ($total/$span gün geçti)', 'All 5 prayers every day of Ramadan ($total/$span days passed)'),
-            full, days, seasonal: true, note: female && muaf > 0 ? t('🌙 Muaf haftası', '🌙 Excused week') : ''));
+            full, days, seasonal: true, note: female && outOf(today) ? t('🌙 Muaf haftası', '🌙 Excused week') : ''));
       }
     }
     // Kandil rozeti yalnız kandil günü ("Bugün") ve ertesi gün ("Dün … idi") görünür (kullanıcı kararı, 12 Ara 2026).
