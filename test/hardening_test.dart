@@ -49,6 +49,20 @@ void main() {
     expect(UpdateChecker.parseMoveUrl('', 'demo'), isNull);
   });
 
+  test('Taşındı penceresi: gönderilmemiş kayıt kaldırmayı kilitler; misafir ve saklanan kayıt yalnız uyarır', () {
+    MoveLock lock({bool checking = false, bool guest = false, int queue = 0, bool muaf = false, int parked = 0}) =>
+        UpdateChecker.moveLock(checking: checking, guest: guest, queue: queue, muafUnsent: muaf, parked: parked);
+    expect(lock(), (canUninstall: true, unsent: 0, atRisk: 0));
+    expect(lock(checking: true).canUninstall, isFalse); // denetim sürerken kapalı
+    expect(lock(queue: 3), (canUninstall: false, unsent: 3, atRisk: 0));
+    expect(lock(muaf: true), (canUninstall: false, unsent: 1, atRisk: 0)); // Muaf haftası durumu da kilitler
+    expect(lock(queue: 2, muaf: true).unsent, 3);
+    // Çıkış yapmış hesabın saklanan kayıtları: eşitlenemez, kilitlemez, uyarır
+    expect(lock(parked: 4), (canUninstall: true, unsent: 0, atRisk: 4));
+    // Misafir: eşitleme yok, kişi çıkışsız kalmasın; kuyruk ve Muaf kilitlemez, kuyruk uyarı sayılır
+    expect(lock(guest: true, queue: 2, muaf: true, parked: 1), (canUninstall: true, unsent: 0, atRisk: 3));
+  });
+
   test('Yönlendirme sınırı: yoksa herkes, varsa yalnız eski derlemeler; bozuksa kimse', () {
     const big = 1 << 31;
     expect(UpdateChecker.parseMoveBelow('{"min_build": 0}', 'stable'), big);

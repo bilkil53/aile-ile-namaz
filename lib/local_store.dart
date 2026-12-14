@@ -266,6 +266,9 @@ class LocalStore {
 
   static int parkedCount(String uid) => (((_parked()[uid] as Map?)?['queue'] as List?) ?? const []).length;
 
+  /// Bütün hesaplar için saklanan gönderilmemiş kayıt sayısı (uygulama kaldırılırsa kaybolur).
+  static int get parkedTotal => _parked().keys.fold(0, (n, k) => n + parkedCount(k));
+
   /// Hesaba ait telefondaki bütün kişisel verileri siler (çıkışta, hesap silmede, hesap değişince).
   /// Bellekteki önbellek hemen güncellenir; diske yazma arka planda tamamlanır.
   /// [keepQueue]: bekleyen kayıtlar ayrı saklanamadıysa kuyruk ve sahibi silinmez (fail-closed):

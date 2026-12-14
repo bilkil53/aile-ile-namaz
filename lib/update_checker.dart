@@ -11,11 +11,16 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'data.dart';
 import 'kvkk.dart';
 import 'lang.dart';
+import 'local_store.dart';
 import 'log.dart';
 import 'settings.dart';
 import 'theme.dart';
+
+/// "Taşındı" penceresinin kaldırma kilidi: düğme açık mı, kaç kayıt gönderilmedi, kaç kayıt uyarıyla kaybolabilir.
+typedef MoveLock = ({bool canUninstall, int unsent, int atRisk});
 
 /// Güncelleme iki kanaldan yapılır (derlemede `--dart-define=STORE=` ile seçilir):
 /// - `github` (varsayılan): GitHub Releases'taki son APK uygulama içinde indirilir, Android kurulum ekranı açılır.
@@ -399,6 +404,16 @@ class UpdateChecker {
     }
   }
 
+  /// "Taşındı" penceresinde eski uygulamayı kaldırma düğmesi açık mı (13 Ara 2026, kullanıcı kararı).
+  /// Giriş yapmışken gönderilmemiş kayıt ya da Muaf haftası durumu varsa kilitli: kaldırınca kaybolur, eşitleme
+  /// gönderebilir. Misafirde ve çıkış yapmış hesabın saklanan kayıtlarında kilit yok (pencere kapanmadığı için
+  /// giriş/eşitleme yapılamaz, kişi çıkışsız kalmasın): yalnız uyarı ([atRisk]). Denetim sürerken de kapalı.
+  static MoveLock moveLock(
+      {required bool checking, required bool guest, required int queue, required bool muafUnsent, required int parked}) {
+    final unsent = guest ? 0 : queue + (muafUnsent ? 1 : 0);
+    return (canUninstall: !checking && unsent == 0, unsent: unsent, atRisk: parked + (guest ? queue : 0));
+  }
+
   /// Play sayfası çalışan uygulamanın kendi paketine gider (demo ayrı paket: .demo).
   static String playUrl(String packageName) => 'https://play.google.com/store/apps/details?id=$packageName';
 
@@ -651,7 +666,7 @@ class _UpdateSheet extends StatelessWidget {
   /// Kişi güncellemeyi uygulama açıkken seçti (kapatıp yeniden açtı): "desteklenmiyor" yerine kendi seçimi yazılır.
   final bool chosen;
 
-  /// Doluysa uygulama taşındı: notlar yerine açıklama, düğme bu adresi açar, pencere kapanmaz.
+  /// Doluysa uygulama taşındı: notlar yerine [_MovePanel] (adımlar, kaldır + Play düğmesi), pencere kapanmaz.
   final String? moveUrl;
 
   @override
@@ -723,6 +738,9 @@ class _UpdateSheet extends StatelessWidget {
               ]),
             ]),
           ),
+          if (moveUrl != null)
+            _MovePanel(url: moveUrl!)
+          else ...[
           Flexible(
             child: SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
@@ -733,26 +751,19 @@ class _UpdateSheet extends StatelessWidget {
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(color: AppColors.goldContainer, borderRadius: BorderRadius.circular(12)),
                     child: Text(
-                      moveUrl != null
-                          ? t('Aile ile Namaz artık Google Play\'de. Güncellemeler bundan sonra oradan gelecek. '
-                              'Devam etmek için yeni sürümü kur.',
-                              'Aile ile Namaz is now on Google Play. Future updates will come from there. '
-                              'Please install the new version to continue.')
-                          : chosen
-                              ? t('Güncellemeyi seçtin. Devam etmek için güncellemeyi kur.',
-                                  'You chose to update. Please install the update to continue.')
-                              : t('Bu sürüm artık desteklenmiyor. Devam etmek için uygulamayı güncelle.',
-                                  'This version is no longer supported. Please update the app to continue.'),
+                      chosen
+                          ? t('Güncellemeyi seçtin. Devam etmek için güncellemeyi kur.',
+                              'You chose to update. Please install the update to continue.')
+                          : t('Bu sürüm artık desteklenmiyor. Devam etmek için uygulamayı güncelle.',
+                              'This version is no longer supported. Please update the app to continue.'),
                       style: const TextStyle(color: Color(0xFF78350F), fontSize: 13, height: 1.35),
                     ),
                   ),
-                if (moveUrl == null) ...[
-                  Text(t('BU GÜNCELLEMEDE', "WHAT'S NEW"),
-                      style: const TextStyle(
-                          color: AppColors.textMuted, fontSize: 11.5, fontWeight: FontWeight.bold, letterSpacing: 1.2)),
-                  const SizedBox(height: 10),
-                  for (final n in items) _NoteRow(n),
-                ],
+                Text(t('BU GÜNCELLEMEDE', "WHAT'S NEW"),
+                    style: const TextStyle(
+                        color: AppColors.textMuted, fontSize: 11.5, fontWeight: FontWeight.bold, letterSpacing: 1.2)),
+                const SizedBox(height: 10),
+                for (final n in items) _NoteRow(n),
               ]),
             ),
           ),
@@ -765,13 +776,9 @@ class _UpdateSheet extends StatelessWidget {
                   minimumSize: const Size.fromHeight(48),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                 ),
-                // Taşındıysa pencere açık kalır: kullanıcı geri dönerse yine yeni adrese yönlendirilir
-                onPressed: moveUrl != null
-                    ? () => launchUrl(Uri.parse(moveUrl!), mode: LaunchMode.externalApplication)
-                    : () => Navigator.pop(context, true),
-                icon: Icon(moveUrl != null ? Icons.open_in_new : Icons.system_update, size: 20),
-                label: Text(moveUrl != null ? t('Yeni sürümü kur', 'Install the new version') : t('Güncelle', 'Update'),
-                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                onPressed: () => Navigator.pop(context, true),
+                icon: const Icon(Icons.system_update, size: 20),
+                label: Text(t('Güncelle', 'Update'), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
               ),
               if (!forced)
                 TextButton(
@@ -780,8 +787,218 @@ class _UpdateSheet extends StatelessWidget {
                 ),
             ]),
           ),
+          ],
         ]),
       ),
+    );
+  }
+}
+
+/// "Uygulama taşındı" gövdesi (13 Ara 2026, kullanıcı kararı): 3 adım, eşitleme durumu ve kaldır + Play düğmesi.
+/// Play sürümünün kodu telefondaki GitHub kodundan küçük olduğu için Play eskisinin üstüne kuramaz: önce eski
+/// uygulama kaldırılır. Kaldırma, gönderilmemiş kayıt varken kilitlidir ([UpdateChecker.moveLock]).
+/// Pencere kapanmaz: kişi kaldırma onayında "İptal" derse ya da Play'den dönerse yine burada olur.
+class _MovePanel extends StatefulWidget {
+  const _MovePanel({required this.url});
+
+  final String url;
+
+  @override
+  State<_MovePanel> createState() => _MovePanelState();
+}
+
+class _MovePanelState extends State<_MovePanel> {
+  bool _checking = true;
+  StreamSubscription<Object?>? _auth;
+
+  @override
+  void initState() {
+    super.initState();
+    LocalStore.queueChanged.addListener(_changed);
+    // Açılışta oturum birkaç saniye geç yüklenebilir: yüklenince misafir metni kalkar, yeniden eşitlenir
+    _auth = supa.auth.onAuthStateChange.listen((_) => unawaited(_sync()), onError: (_) {});
+    unawaited(_sync());
+  }
+
+  @override
+  void dispose() {
+    LocalStore.queueChanged.removeListener(_changed);
+    _auth?.cancel();
+    super.dispose();
+  }
+
+  void _changed() {
+    if (mounted) setState(() {});
+  }
+
+  /// Bekleyen kayıtları ve Muaf haftası durumunu göndermeyi dener (en fazla 20 sn), sonra yeniden sayılır.
+  Future<void> _sync() async {
+    if (mounted) setState(() => _checking = true);
+    try {
+      await Future.wait([Repo.syncNowCount(), Repo.pushMuafIfUnsent()]).timeout(const Duration(seconds: 20));
+    } catch (_) {}
+    if (mounted) setState(() => _checking = false);
+  }
+
+  MoveLock get _lock => UpdateChecker.moveLock(
+      checking: _checking,
+      guest: isGuest,
+      queue: LocalStore.pendingCount,
+      muafUnsent: Repo.muafUnsent,
+      parked: LocalStore.parkedTotal);
+
+  Future<void> _openPlay() => launchUrl(Uri.parse(widget.url), mode: LaunchMode.externalApplication);
+
+  /// Basınca yeniden eşitlenir ve sayılır (açılışın ilk saniyelerinde oturum henüz yüklenmemiş olabilir).
+  /// Play sayfası ve kaldırma onayı tek yerel çağrıda açılır; olmazsa yalnız Play açılır.
+  Future<void> _uninstall() async {
+    await _sync();
+    if (!mounted || !_lock.canUninstall) return;
+    var ok = false;
+    try {
+      ok = await const MethodChannel('aile/exit').invokeMethod<bool>('openStoreAndUninstall', {'url': widget.url}) ??
+          false;
+    } catch (_) {}
+    if (!ok) await _openPlay();
+  }
+
+  Widget _box(Color bg, Widget child) => Container(
+        width: double.infinity,
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(12)),
+        child: child,
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final l = _lock;
+    final guest = isGuest;
+    final locked = l.unsent > 0;
+    const brown = Color(0xFF78350F);
+    final steps = [
+      t('Bu eski uygulamayı kaldırın (telefon onay soracak).', 'Uninstall this old app (your phone will ask to confirm).'),
+      t('Açılan Play sayfasında Yükle\'ye basın.', 'Tap Install on the Play page that opens.'),
+      t('Aynı Google hesabıyla giriş yapın.', 'Sign in with the same Google account.'),
+    ];
+    return Flexible(
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Flexible(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              _box(
+                AppColors.goldContainer,
+                Text.rich(
+                  TextSpan(children: [
+                    TextSpan(
+                        text: t('Aile ile Namaz artık Google Play\'de. Bu sürüm kapatıldı; devam etmek için yeni sürümü '
+                            'Play\'den kurun. ',
+                            'Aile ile Namaz is now on Google Play. This version has been retired; install the new '
+                            'version from Play to continue. ')),
+                    TextSpan(
+                      text: guest
+                          ? t('Misafir kayıtlarınız yalnız bu telefonda; kaldırınca silinir.',
+                              'Your guest records are only on this phone; they are deleted when you uninstall.')
+                          : t('Verileriniz sunucuda durur, silinmez.', 'Your data stays on the server and is not deleted.'),
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ]),
+                  style: const TextStyle(color: brown, fontSize: 13, height: 1.35),
+                ),
+              ),
+              for (final (i, s) in steps.indexed)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Container(
+                      width: 22,
+                      height: 22,
+                      alignment: Alignment.center,
+                      decoration: const BoxDecoration(color: AppColors.emeraldContainer, shape: BoxShape.circle),
+                      child: Text('${i + 1}',
+                          style: const TextStyle(color: AppColors.emerald, fontSize: 12, fontWeight: FontWeight.bold)),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                        child: Text(s, style: const TextStyle(color: AppColors.textPrimary, fontSize: 13.5, height: 1.35))),
+                  ]),
+                ),
+              const SizedBox(height: 4),
+              if (_checking)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Row(children: [
+                    const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+                    const SizedBox(width: 10),
+                    Text(t('Kayıtlar denetleniyor…', 'Checking your records…'),
+                        style: const TextStyle(color: AppColors.textSecondary, fontSize: 13)),
+                  ]),
+                )
+              else if (locked)
+                _box(
+                  AppColors.missed.withValues(alpha: 0.1),
+                  Text(
+                      t('${l.unsent} kayıt henüz sunucuya gitmedi. İnternete bağlanın; eşitlenince kaldırma düğmesi açılır.',
+                          '${l.unsent} records have not reached the server yet. Connect to the internet; the uninstall '
+                          'button turns on once they sync.'),
+                      style: const TextStyle(color: AppColors.missed, fontSize: 13, height: 1.35)),
+                )
+              else if (!guest)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Text(t('✓ Tüm kayıtlarınız sunucuya eşitlendi', '✓ All your records are synced to the server'),
+                      style: const TextStyle(color: AppColors.emerald, fontSize: 13, fontWeight: FontWeight.w600)),
+                ),
+              if (l.atRisk > 0)
+                _box(
+                  AppColors.missed.withValues(alpha: 0.1),
+                  Text(
+                      t('Bu telefonda gönderilmemiş ${l.atRisk} kayıt var; kaldırırsanız kaybolur.',
+                          'This phone has ${l.atRisk} unsent records; they are lost if you uninstall.'),
+                      style: const TextStyle(color: AppColors.missed, fontSize: 13, height: 1.35)),
+                ),
+            ]),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.missed,
+                side: BorderSide(color: l.canUninstall ? AppColors.missed : AppColors.cardBorder, width: 1.5),
+                minimumSize: const Size.fromHeight(48),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              ),
+              onPressed: l.canUninstall ? _uninstall : null,
+              icon: const Icon(Icons.delete_outline, size: 20),
+              label: Text(t('Eski uygulamayı kaldır ve Play\'i aç', 'Uninstall the old app and open Play'),
+                  textAlign: TextAlign.center, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
+            ),
+            // Play yalnız kırmızı düğmeyle açılır (14 Ara 2026, kullanıcı kararı); kilitliyken yalnız "Tekrar eşitle"
+            if (locked) ...[
+              const SizedBox(height: 8),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.emerald,
+                  minimumSize: const Size.fromHeight(48),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                ),
+                onPressed: _checking ? null : _sync,
+                icon: const Icon(Icons.sync, size: 20),
+                label: Text(t('Tekrar eşitle', 'Sync again'),
+                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(t('Kaldırırsanız eşitlenmemiş kayıtlar kaybolur', 'Unsynced records are lost if you uninstall'),
+                    textAlign: TextAlign.center, style: const TextStyle(color: AppColors.textMuted, fontSize: 12)),
+              ),
+            ],
+          ]),
+        ),
+      ]),
     );
   }
 }
