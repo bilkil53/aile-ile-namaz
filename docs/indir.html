@@ -42,20 +42,21 @@
 <main>
   <h1>Aile İle Namaz</h1>
   <p>Namazını işaretle, ailen anında görsün. Ücretsiz Android uygulaması.</p>
-  <a class="btn" id="dl" href="https://play.google.com/store/apps/details?id=com.bilkil53.aile_ile_namaz">Google Play'den indir</a>
-  <p class="note">Uygulama artık Google Play'de. Sayfa açılmazsa düğmeye dokunun.</p>
+  <a class="btn" id="dl" href="https://github.com/bilkil53/aile-ile-namaz/releases/latest/download/aile-ile-namaz.apk">Uygulamayı indir</a>
+  <p class="note">İndirme kendiliğinden başlamazsa düğmeye dokunun.</p>
   <ol>
-    <li>Düğmeye dokunun, Google Play açılır.</li>
-    <li><b>Yükle</b>'ye dokunun. Güncellemeler Google Play'den gelir.</li>
-    <li>Telefonunuzda siteden kurulmuş eski sürüm varsa önce onu kaldırın.</li>
+    <li>İnen <b>aile-ile-namaz.apk</b> dosyasını açın.</li>
+    <li>Telefon izin isterse <b>Ayarlar → Bu kaynaktan izin ver</b>'i açıp geri dönün.</li>
+    <li>"Taranmamış uygulama" uyarısı çıkarsa <b>Ayrıntılar → Yine de yükle</b>'ye dokunun.</li>
+    <li><b>Yükle</b>'ye dokunun. Uygulama kendini güncel tutar.</li>
   </ol>
   <p class="note"><a class="link" href="./">Uygulama hakkında</a> · <a class="link" href="privacy.html">Gizlilik</a></p>
   <div class="en" lang="en">
-    <p><b>English:</b> The app is now on Google Play. Tap <a class="link" href="https://play.google.com/store/apps/details?id=com.bilkil53.aile_ile_namaz">Get it on Google Play</a>, then tap Install. If an older version from this site is installed, uninstall it first. <a class="link" href="index-en.html">About the app</a></p>
+    <p><b>English:</b> Tap <a class="link" href="https://github.com/bilkil53/aile-ile-namaz/releases/latest/download/aile-ile-namaz.apk">Download</a>, open the APK, allow installs from this source if asked, then tap Install. <a class="link" href="index-en.html">About the app</a></p>
   </div>
 </main>
 <script>
-  // Android'de Google Play kendiliğinden açılır; sayfa adımlarla açık kalır.
+  // Android'de indirme kendiliğinden başlar; sayfa kurulum adımlarıyla açık kalır.
   if (/Android/i.test(navigator.userAgent)) setTimeout(function () { location.href = document.getElementById('dl').href; }, 800);
 </script>
 </body>

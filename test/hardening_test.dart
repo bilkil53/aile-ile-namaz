@@ -34,47 +34,6 @@ void main() {
     expect(UpdateChecker.parseMinBuild(''), 0);
   });
 
-  test('Taşınma adresi: yalnız kanalın https ve bilinen alan adlı adresi; bozuk veri yönlendirmez', () {
-    const site = 'https://bilkil53.github.io/aile-ile-namaz/';
-    const play = 'https://play.google.com/store/apps/details?id=x.y';
-    expect(UpdateChecker.parseMoveUrl('{"move_to": {"demo": "$site"}}', 'demo'), site);
-    expect(UpdateChecker.parseMoveUrl('{"move_to": {"stable": "$play"}}', 'stable'), play);
-    expect(UpdateChecker.parseMoveUrl('{"move_to": {"demo": "$site"}}', 'stable'), isNull); // diğer kanal etkilenmez
-    expect(UpdateChecker.parseMoveUrl('{"min_build": 0}', 'demo'), isNull);
-    expect(UpdateChecker.parseMoveUrl('{"move_to": {"demo": "http://bilkil53.github.io/"}}', 'demo'), isNull);
-    expect(UpdateChecker.parseMoveUrl('{"move_to": {"demo": "https://evil.example/"}}', 'demo'), isNull);
-    expect(UpdateChecker.parseMoveUrl('{"move_to": {"demo": ""}}', 'demo'), isNull);
-    expect(UpdateChecker.parseMoveUrl('{"move_to": "$site"}', 'demo'), isNull);
-    expect(UpdateChecker.parseMoveUrl('<html>404</html>', 'demo'), isNull);
-    expect(UpdateChecker.parseMoveUrl('', 'demo'), isNull);
-  });
-
-  test('Taşındı penceresi: gönderilmemiş kayıt kaldırmayı kilitler; misafir ve saklanan kayıt yalnız uyarır', () {
-    MoveLock lock({bool checking = false, bool guest = false, int queue = 0, bool muaf = false, int parked = 0}) =>
-        UpdateChecker.moveLock(checking: checking, guest: guest, queue: queue, muafUnsent: muaf, parked: parked);
-    expect(lock(), (canUninstall: true, unsent: 0, atRisk: 0));
-    expect(lock(checking: true).canUninstall, isFalse); // denetim sürerken kapalı
-    expect(lock(queue: 3), (canUninstall: false, unsent: 3, atRisk: 0));
-    expect(lock(muaf: true), (canUninstall: false, unsent: 1, atRisk: 0)); // Muaf haftası durumu da kilitler
-    expect(lock(queue: 2, muaf: true).unsent, 3);
-    // Çıkış yapmış hesabın saklanan kayıtları: eşitlenemez, kilitlemez, uyarır
-    expect(lock(parked: 4), (canUninstall: true, unsent: 0, atRisk: 4));
-    // Misafir: eşitleme yok, kişi çıkışsız kalmasın; kuyruk ve Muaf kilitlemez, kuyruk uyarı sayılır
-    expect(lock(guest: true, queue: 2, muaf: true, parked: 1), (canUninstall: true, unsent: 0, atRisk: 3));
-  });
-
-  test('Yönlendirme sınırı: yoksa herkes, varsa yalnız eski derlemeler; bozuksa kimse', () {
-    const big = 1 << 31;
-    expect(UpdateChecker.parseMoveBelow('{"min_build": 0}', 'stable'), big);
-    expect(UpdateChecker.parseMoveBelow('{"move_below": {"demo": 70}}', 'stable'), big); // diğer kanalın sınırı
-    expect(UpdateChecker.parseMoveBelow('{"move_below": {"stable": 20}}', 'stable'), 20);
-    expect(UpdateChecker.parseMoveBelow('{"move_below": {"stable": "20"}}', 'stable'), 0);
-    expect(UpdateChecker.parseMoveBelow('{"move_below": {"stable": -1}}', 'stable'), 0);
-    expect(UpdateChecker.parseMoveBelow('{"move_below": 20}', 'stable'), 0);
-    expect(UpdateChecker.parseMoveBelow('<html>404</html>', 'stable'), 0);
-    expect(UpdateChecker.parseMoveBelow('', 'stable'), 0);
-  });
-
   test('Yayın etiketinden derleme numarası: main v1.N, demo v11.N → N + 1; eski etiketler yok sayılır', () {
     expect(UpdateChecker.buildOfTag('v1.0'), 1);
     expect(UpdateChecker.buildOfTag('v1.10'), 11);

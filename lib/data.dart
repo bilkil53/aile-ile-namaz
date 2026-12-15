@@ -413,14 +413,6 @@ class Repo {
     }
   }
 
-  /// Gönderilmemiş Muaf haftası durumu var mı (giriş yapmışken; "taşındı" penceresinin kaldırma kilidi).
-  static bool get muafUnsent => !isGuest && (AppSettings.prefs.getBool(_kMuafDirty) ?? false);
-
-  /// Gönderilmemiş Muaf haftası durumunu beklemeden bir kez gönderir ("taşındı" penceresi).
-  static Future<void> pushMuafIfUnsent() async {
-    if (muafUnsent) await _pushMuafWeek();
-  }
-
   static void _muafWarn(Object e) {
     if (_muafWarned) return;
     _muafWarned = true;

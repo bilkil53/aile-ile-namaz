@@ -186,20 +186,6 @@ class MainActivity : FlutterActivity() {
                 }, 300)
                 return@setMethodCallHandler
             }
-            // Uygulama Play'e taşındı (13 Ara 2026): önce Play sayfası, hemen ardından bu paketin kaldırma onayı
-            // aynı çağrıda başlatılır (etkinlik öndeyken; arka plana düşünce Android ikinci başlatmayı engelleyebilir).
-            // Etkinlik kapatılmaz: kişi "İptal" derse "taşındı" penceresine geri döner. Dönüş: kaldırma onayı açıldı mı.
-            if (call.method == "openStoreAndUninstall") {
-                try {
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(call.argument<String>("url")!!)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                } catch (_: Throwable) {}
-                val ok = try {
-                    startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:$packageName")))
-                    true
-                } catch (_: Throwable) { false }
-                result.success(ok)
-                return@setMethodCallHandler
-            }
             if (call.method == "installApk") {
                 // Güncelleme: kurulum ekranı ayrı görevde açılır, uygulamanın eski penceresi
                 // son kullanılanlardan kaldırılır. Böylece kurulum sonrası "Aç" denince tek kopya kalır.
