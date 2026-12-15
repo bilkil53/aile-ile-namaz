@@ -19,9 +19,8 @@
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <!--
-  Tek indirme adresi: WhatsApp'ta ve sitede paylaşılan kısa bağlantı budur.
-  Play'e çıkınca yalnız aşağıdaki DL adresi Play sayfasıyla değiştirilir
-  (https://play.google.com/store/apps/details?id=PAKET_ADI) ve kurulum adımları kaldırılır.
+  Tek indirme adresi: WhatsApp'ta, sitede ve basılı QR'da paylaşılan kısa bağlantı budur.
+  Google Play sayfasına gönderir; basılı QR değişmeden Play'e açılır.
 -->
 <style>
   :root { --bg: #074336; --card: #0b5444; --text: #ffffff; --muted: #cfe3dc; --accent: #86efac; --accent-text: #053127; }
@@ -32,8 +31,6 @@
   p { color: var(--muted); margin: 0 0 16px; }
   .btn { display: block; text-align: center; background: var(--accent); color: var(--accent-text); font-weight: 700; font-size: 1.1rem; text-decoration: none; padding: 16px; border-radius: 14px; margin: 20px 0 8px; }
   .note { font-size: .9rem; text-align: center; }
-  ol { background: var(--card); border-radius: 14px; padding: 16px 16px 16px 36px; margin: 24px 0; }
-  li { margin: 6px 0; }
   .en { border-top: 1px solid rgba(255,255,255,.15); margin-top: 32px; padding-top: 16px; font-size: .9rem; }
   a.link { color: var(--accent); }
 </style>
@@ -42,22 +39,16 @@
 <main>
   <h1>Aile İle Namaz</h1>
   <p>Namazını işaretle, ailen anında görsün. Ücretsiz Android uygulaması.</p>
-  <a class="btn" id="dl" href="https://github.com/bilkil53/aile-ile-namaz/releases/latest/download/aile-ile-namaz.apk">Uygulamayı indir</a>
-  <p class="note">İndirme kendiliğinden başlamazsa düğmeye dokunun.</p>
-  <ol>
-    <li>İnen <b>aile-ile-namaz.apk</b> dosyasını açın.</li>
-    <li>Telefon izin isterse <b>Ayarlar → Bu kaynaktan izin ver</b>'i açıp geri dönün.</li>
-    <li>"Taranmamış uygulama" uyarısı çıkarsa <b>Ayrıntılar → Yine de yükle</b>'ye dokunun.</li>
-    <li><b>Yükle</b>'ye dokunun. Uygulama kendini güncel tutar.</li>
-  </ol>
+  <a class="btn" id="dl" href="https://play.google.com/store/apps/details?id=com.bilkil53.aile_ile_namaz">Google Play'den indir</a>
+  <p class="note">Google Play kendiliğinden açılmazsa düğmeye dokunun.</p>
   <p class="note"><a class="link" href="./">Uygulama hakkında</a> · <a class="link" href="privacy.html">Gizlilik</a></p>
   <div class="en" lang="en">
-    <p><b>English:</b> Tap <a class="link" href="https://github.com/bilkil53/aile-ile-namaz/releases/latest/download/aile-ile-namaz.apk">Download</a>, open the APK, allow installs from this source if asked, then tap Install. <a class="link" href="index-en.html">About the app</a></p>
+    <p><b>English:</b> Get it on <a class="link" href="https://play.google.com/store/apps/details?id=com.bilkil53.aile_ile_namaz">Google Play</a>. <a class="link" href="index-en.html">About the app</a></p>
   </div>
 </main>
 <script>
-  // Android'de indirme kendiliğinden başlar; sayfa kurulum adımlarıyla açık kalır.
-  if (/Android/i.test(navigator.userAgent)) setTimeout(function () { location.href = document.getElementById('dl').href; }, 800);
+  // Android'de Google Play sayfası kendiliğinden açılır; geri tuşu bu sayfaya dönmez.
+  if (/Android/i.test(navigator.userAgent)) setTimeout(function () { location.replace(document.getElementById('dl').href); }, 800);
 </script>
 </body>
 </html>
