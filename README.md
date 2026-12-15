@@ -26,7 +26,7 @@
 👉 **[📥 Aile ile Namaz — En Güncel APK'yı İndir](https://github.com/bilkil53/aile-ile-namaz/releases/latest/download/aile-ile-namaz.apk)**
 
 1. Telefonda linke dokun, APK insin.
-2. İnen dosyayı aç; Android "bilinmeyen kaynaklardan yükleme" izni isterse ver.
+2. İnen dosyayı aç; Android "bilinmeyen kaynaklardan yükleme" izni isterse ver. Telefonda v1.42 veya daha eski bir kopya varsa önce onu kaldır (numaralandırma v1.0'dan yeniden başladı; eski kopyanın üstüne kurulmaz).
 3. Açılan **Hoş Geldiniz** penceresinde **Google ile Hızlı Giriş Yap**'a dokun ve telefondaki Gmail hesabını seç. İstersen **Giriş Yapmadan Devam Et** ile önce gezinebilirsin.
 
 **Güncellemeler otomatik:** Uygulama her açılışta GitHub'daki son sürümü kontrol eder. "Güncelle"ye dokununca APK uygulamanın içinde iner ve Android'in kurulum ekranı açılır. Verilerin ve girişin korunur.
