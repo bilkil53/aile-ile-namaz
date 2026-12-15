@@ -14,13 +14,13 @@
 - Bireysel kullanım ücretsizdir. Aile Pro isteğe bağlıdır: aile reisinin alması havuzdaki herkesi (en çok 5 kişi) Pro yapar; fiyat ve koşullar satın almadan önce uygulamada gösterilir.
 
 ## Dağıtım
-- Android için hazır: https://bilkil53.github.io/aile-ile-namaz/indir
+- Android, Google Play: https://bilkil53.github.io/aile-ile-namaz/indir
 - iPhone sürümü yok.
 
 ## Gizlilik
 - Giriş Google hesabıyla. Namaz, kaza ve dua kayıtları özel nitelikli kişisel veri sayıldığı için açık rıza alınır.
 - Veriler AB'de (Almanya, Frankfurt) saklanır ve satılmaz; kayıtlar reklam için kullanılmaz, reklamcılarla paylaşılmaz. Konum yaklaşık 1 km'ye yuvarlanır ve saklanmaz.
-- Reklam: siteden indirilen sürümde yok. Google Play sürümü yayınlandığında ilk 7 gün yok, sonra ücretsizde günde en çok 3, Pro'da en çok 1 tam ekran reklam; kişiselleştirilmez; 15 yaş altı işaretli üyede ve gezinti modunda yok; İslami ilkelere uygun olmayan kategoriler engellenir.
+- Reklam: şu an yok. Reklam başladığında ilk 7 gün yok, sonra ücretsizde günde en çok 3, Pro'da en çok 1 tam ekran reklam; kişiselleştirilmez; 15 yaş altı işaretli üyede ve gezinti modunda yok; İslami ilkelere uygun olmayan kategoriler engellenir.
 - Web sitesi çerez kullanmaz.
 
 ## Sayfalar
