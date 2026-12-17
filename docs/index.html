@@ -83,7 +83,7 @@
         { "@type": "Question", "name": "Verilerim nerede saklanıyor?", "acceptedAnswer": { "@type": "Answer", "text": "Veriler Avrupa Birliği'ndeki (Almanya, Frankfurt) sunucularda şifreli bağlantıyla saklanır ve satılmaz; namaz kayıtların reklam için kullanılmaz, reklamcılarla paylaşılmaz. Namaz kayıtları özel nitelikli veri sayıldığı için açık rızan alınır." } },
         { "@type": "Question", "name": "Uygulamada reklam var mı?", "acceptedAnswer": { "@type": "Answer", "text": "Uygulamada şu an reklam yok. Reklam başladığında ilk 7 gün reklam gösterilmez; sonra ücretsiz kullanımda günde en çok 3, Pro'da günde en çok 1 tam ekran reklam gösterilir. Reklamlar kişiselleştirilmez; 15 yaşından küçük olarak işaretli üyelere ve gezinti modunda reklam gösterilmez. İslami ilkelere uygun olmayan reklam kategorileri engellenir." } },
         { "@type": "Question", "name": "Hesabımı nasıl silerim?", "acceptedAnswer": { "@type": "Answer", "text": "Uygulamada Ayarlar bölümünden hesabını ve verilerini silebilirsin. Uygulamaya erişimin yoksa web sitesindeki Hesap silme sayfasındaki adımları izleyebilirsin." } },
-        { "@type": "Question", "name": "iPhone sürümü var mı?", "acceptedAnswer": { "@type": "Answer", "text": "Uygulama Android telefonlar için hazırdır; sayfadaki indirme düğmesiyle hemen kurabilirsin. iPhone sürümü yoktur." } }
+        { "@type": "Question", "name": "iPhone sürümü var mı?", "acceptedAnswer": { "@type": "Answer", "text": "Uygulama Android telefonlar için hazırdır; sayfadaki indirme düğmesiyle Google Play'den kurabilirsin. iPhone sürümü hazırlanıyor; çıkınca bu sayfada duyurulacak." } }
       ]
     }
   ]
@@ -180,6 +180,9 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 @keyframes shine { 35%, 100% { transform: translateX(110%); } }
 .btn.ghost { color: #fff; border: 1px solid rgba(255,255,255,0.3); background: rgba(255,255,255,0.06); }
 .btn.ghost:hover { background: rgba(255,255,255,0.12); }
+.btn.soon { color: rgba(255,255,255,0.75); border: 1px dashed rgba(255,255,255,0.35); background: transparent; cursor: default; }
+.btn .msv { width: 22px; height: 22px; flex: none; }
+.btn .soon-tag { font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; background: rgba(255,255,255,0.14); border-radius: 999px; padding: 3px 8px; }
 
 /* ---------- Phone ---------- */
 .stage { position: relative; display: grid; place-items: center; perspective: 1200px; animation: up 1s 0.5s cubic-bezier(.2,.8,.2,1) both; }
@@ -492,11 +495,12 @@ footer { position: relative; z-index: 1; border-top: 1px solid rgba(134,239,172,
   <main>
     <div class="in hero">
       <div>
-        <span class="pill"><span class="live"></span>Ücretsiz Android uygulaması</span>
+        <span class="pill"><span class="live"></span>Ücretsiz Android uygulaması · iPhone yakında</span>
         <h1 id="h1" data-split>Namazı ailecek takip edin.</h1>
         <p class="lead">Namazını işaretle, ailen anında görsün. Diyanet yöntemiyle vakitler, kaza takibi, karne ve kıble pusulası tek uygulamada.</p>
         <div class="cta">
-          <a class="btn main mag" href="https://bilkil53.github.io/aile-ile-namaz/indir"><span class="ms" aria-hidden="true">download</span>Ücretsiz indir</a>
+          <a class="btn main mag" href="https://bilkil53.github.io/aile-ile-namaz/indir"><span class="ms" aria-hidden="true">android</span>Android · Google Play</a>
+          <span class="btn soon" role="note"><svg class="msv" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M15.5 1h-8A2.5 2.5 0 0 0 5 3.5v17A2.5 2.5 0 0 0 7.5 23h8a2.5 2.5 0 0 0 2.5-2.5v-17A2.5 2.5 0 0 0 15.5 1zm-4 21a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm4.5-4H7V4h9v14z"/></svg>iPhone <span class="soon-tag">Yakında</span></span>
           <a class="btn ghost mag" href="#nasil"><span class="ms" aria-hidden="true">play_circle</span>Nasıl çalışır?</a>
         </div>
       </div>
@@ -645,9 +649,9 @@ footer { position: relative; z-index: 1; border-top: 1px solid rgba(134,239,172,
       <svg class="mosque" viewBox="0 0 1200 120" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><path fill="#86efac" d="M0 120V96h120V70h10V40l4-8 4 8v30h10v26h40V80c0-22 18-40 40-40s40 18 40 40v16h30V60l6-14 6 14v36h60V84c0-40 34-72 76-72s76 32 76 72v12h60V60l6-14 6 14v36h30V80c0-22 18-40 40-40s40 18 40 40v16h40V70h10V40l4-8 4 8v30h10v26h180V84c0-18 16-32 34-32s34 14 34 32v12h112v24z"/></svg>
       <div class="in" style="position:relative">
         <h2 class="rv">Ailene davet kodunu gönder, birlikte başlayın</h2>
-        <p class="rv" style="--d:1">Android telefonuna hemen kur, aile havuzunu kur ve davet kodunu paylaş. Türkçe ve İngilizce.</p>
-        <div class="cta rv" style="--d:2"><a class="btn main mag" href="https://bilkil53.github.io/aile-ile-namaz/indir"><span class="ms" aria-hidden="true">android</span>Android için indir (APK)</a></div>
-        <ol class="install rv" style="--d:3" aria-label="Kurulum adımları"><li>İndir düğmesine dokun, APK dosyasını telefona indir.</li><li>Dosyayı aç; Android sorarsa bu kaynaktan yüklemeye izin ver.</li><li>Kur ve aç. Yeni sürüm çıkınca uygulama sana haber verir.</li></ol>
+        <p class="rv" style="--d:1">Android telefonuna Google Play'den kur, aile havuzunu oluştur ve davet kodunu paylaş. iPhone sürümü yakında. Türkçe ve İngilizce.</p>
+        <div class="cta rv" style="--d:2"><a class="btn main mag" href="https://bilkil53.github.io/aile-ile-namaz/indir"><span class="ms" aria-hidden="true">android</span>Google Play'den indir</a><span class="btn soon" role="note"><svg class="msv" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M15.5 1h-8A2.5 2.5 0 0 0 5 3.5v17A2.5 2.5 0 0 0 7.5 23h8a2.5 2.5 0 0 0 2.5-2.5v-17A2.5 2.5 0 0 0 15.5 1zm-4 21a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm4.5-4H7V4h9v14z"/></svg>iPhone <span class="soon-tag">Yakında</span></span></div>
+        <ol class="install rv" style="--d:3" aria-label="Kurulum adımları"><li>İndir düğmesine dokun, Google Play açılsın.</li><li>Yükle'ye dokun.</li><li>Aç ve aile havuzunu kur. Güncellemeleri Google Play yapar.</li></ol>
       </div>
     </section>
   </main>

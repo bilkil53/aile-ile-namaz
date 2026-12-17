@@ -5,9 +5,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/bilkil53/aile-ile-namaz/releases/latest/download/aile-ile-namaz.apk">
-    <img src="https://img.shields.io/badge/İndir-Aile%20ile%20Namaz%20(APK)-0E5A4A?style=for-the-badge&logo=android&logoColor=white" alt="APK İndir" />
+  <a href="https://bilkil53.github.io/aile-ile-namaz/indir">
+    <img src="https://img.shields.io/badge/Android-Google%20Play'den%20%C4%B0ndir-0E5A4A?style=for-the-badge&logo=android&logoColor=white" alt="Google Play'den İndir" />
   </a>
+  <img src="https://img.shields.io/badge/iPhone-Yak%C4%B1nda-6B7280?style=for-the-badge" alt="iPhone yakında" />
   <a href="https://github.com/bilkil53/aile-ile-namaz/releases/latest">
     <img src="https://img.shields.io/badge/Son%20S%C3%BCr%C3%BCm-Notlar%C4%B1%20G%C3%B6r-0E5A4A?style=for-the-badge&logo=github&logoColor=white" alt="Son Sürüm" />
   </a>
@@ -23,13 +24,13 @@
 
 ## 📱 İndirme ve Kurulum
 
-👉 **[📥 Aile ile Namaz — En Güncel APK'yı İndir](https://github.com/bilkil53/aile-ile-namaz/releases/latest/download/aile-ile-namaz.apk)**
+👉 **[📥 Aile ile Namaz — Android, Google Play'den İndir](https://bilkil53.github.io/aile-ile-namaz/indir)** · iPhone sürümü yakında.
 
-1. Telefonda linke dokun, APK insin.
-2. İnen dosyayı aç; Android "bilinmeyen kaynaklardan yükleme" izni isterse ver. Telefonda v1.42 veya daha eski bir kopya varsa önce onu kaldır (numaralandırma v1.0'dan yeniden başladı; eski kopyanın üstüne kurulmaz).
+1. Telefonda linke dokun, Google Play açılsın.
+2. **Yükle**'ye dokun. Telefonda bu sitenin eski APK kopyası varsa önce onu kaldır (Play sürümü eski APK'nın üstüne kurulmaz).
 3. Açılan **Hoş Geldiniz** penceresinde **Google ile Hızlı Giriş Yap**'a dokun ve telefondaki Gmail hesabını seç. İstersen **Giriş Yapmadan Devam Et** ile önce gezinebilirsin.
 
-**Güncellemeler otomatik:** Uygulama her açılışta GitHub'daki son sürümü kontrol eder. "Güncelle"ye dokununca APK uygulamanın içinde iner ve Android'in kurulum ekranı açılır. Verilerin ve girişin korunur.
+**Güncellemeler:** Google Play sürümünü Google Play günceller. Daha önce bu siteden APK kurduysan o kopya GitHub'daki son sürümü kontrol etmeye devam eder.
 
 **Sürüm:** **v1.0, v1.1, v1.2 …** (etiket `v1.N`) — her yayında bir artar (yayın başlığında tarih ve saat de yazar). Android'in güncellemeyi tanıdığı derleme numarası = N + 1.
 

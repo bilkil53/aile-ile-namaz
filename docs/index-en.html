@@ -59,7 +59,7 @@
         { "@type": "Question", "name": "Where is my data stored?", "acceptedAnswer": { "@type": "Answer", "text": "Data is stored on servers in the European Union (Frankfurt, Germany) over encrypted connections. It is not sold; your prayer records are not used for advertising or shared with advertisers. Because prayer records count as special category personal data, your explicit consent is requested." } },
         { "@type": "Question", "name": "Are there ads in the app?", "acceptedAnswer": { "@type": "Answer", "text": "The app currently has no ads. Once ads start, there are no ads for the first 7 days; after that, the free plan shows at most 3 full-screen ads a day and Pro at most 1. Ads are never personalised; members marked as under 15 and browsing mode see no ads. Ad categories that conflict with Islamic principles are blocked." } },
         { "@type": "Question", "name": "How do I delete my account?", "acceptedAnswer": { "@type": "Answer", "text": "You can delete your account and data in the app under Settings. If you cannot access the app, follow the steps on the Account deletion page of this website." } },
-        { "@type": "Question", "name": "Is there an iPhone version?", "acceptedAnswer": { "@type": "Answer", "text": "The app is available for Android phones; you can install it right away with the download button on this page. There is no iPhone version." } }
+        { "@type": "Question", "name": "Is there an iPhone version?", "acceptedAnswer": { "@type": "Answer", "text": "The app is available for Android phones; you can install it from Google Play with the download button on this page. An iPhone version is in preparation and will be announced on this page." } }
       ]
     }
   ]
@@ -156,6 +156,9 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 @keyframes shine { 35%, 100% { transform: translateX(110%); } }
 .btn.ghost { color: #fff; border: 1px solid rgba(255,255,255,0.3); background: rgba(255,255,255,0.06); }
 .btn.ghost:hover { background: rgba(255,255,255,0.12); }
+.btn.soon { color: rgba(255,255,255,0.75); border: 1px dashed rgba(255,255,255,0.35); background: transparent; cursor: default; }
+.btn .msv { width: 22px; height: 22px; flex: none; }
+.btn .soon-tag { font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; background: rgba(255,255,255,0.14); border-radius: 999px; padding: 3px 8px; }
 
 /* ---------- Phone ---------- */
 .stage { position: relative; display: grid; place-items: center; perspective: 1200px; animation: up 1s 0.5s cubic-bezier(.2,.8,.2,1) both; }
@@ -468,11 +471,12 @@ footer { position: relative; z-index: 1; border-top: 1px solid rgba(134,239,172,
   <main>
     <div class="in hero">
       <div>
-        <span class="pill"><span class="live"></span>Free Android app</span>
+        <span class="pill"><span class="live"></span>Free Android app · iPhone coming soon</span>
         <h1 id="h1" data-split>Track your prayers as a family.</h1>
         <p class="lead">Mark your prayer and your family sees it instantly. Prayer times by the Diyanet method, kaza tracking, a report card and a qibla compass in one app.</p>
         <div class="cta">
-          <a class="btn main mag" href="https://bilkil53.github.io/aile-ile-namaz/indir"><span class="ms" aria-hidden="true">download</span>Free download</a>
+          <a class="btn main mag" href="https://bilkil53.github.io/aile-ile-namaz/indir"><span class="ms" aria-hidden="true">android</span>Android · Google Play</a>
+          <span class="btn soon" role="note"><svg class="msv" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M15.5 1h-8A2.5 2.5 0 0 0 5 3.5v17A2.5 2.5 0 0 0 7.5 23h8a2.5 2.5 0 0 0 2.5-2.5v-17A2.5 2.5 0 0 0 15.5 1zm-4 21a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm4.5-4H7V4h9v14z"/></svg>iPhone <span class="soon-tag">Coming soon</span></span>
           <a class="btn ghost mag" href="#nasil"><span class="ms" aria-hidden="true">play_circle</span>How it works</a>
         </div>
       </div>
@@ -621,9 +625,9 @@ footer { position: relative; z-index: 1; border-top: 1px solid rgba(134,239,172,
       <svg class="mosque" viewBox="0 0 1200 120" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><path fill="#86efac" d="M0 120V96h120V70h10V40l4-8 4 8v30h10v26h40V80c0-22 18-40 40-40s40 18 40 40v16h30V60l6-14 6 14v36h60V84c0-40 34-72 76-72s76 32 76 72v12h60V60l6-14 6 14v36h30V80c0-22 18-40 40-40s40 18 40 40v16h40V70h10V40l4-8 4 8v30h10v26h180V84c0-18 16-32 34-32s34 14 34 32v12h112v24z"/></svg>
       <div class="in" style="position:relative">
         <h2 class="rv">Send your family the invite code and start together</h2>
-        <p class="rv" style="--d:1">Install it on your Android phone now, create your family circle and share the invite code. In Turkish and English.</p>
-        <div class="cta rv" style="--d:2"><a class="btn main mag" href="https://bilkil53.github.io/aile-ile-namaz/indir"><span class="ms" aria-hidden="true">android</span>Download for Android (APK)</a></div>
-        <ol class="install rv" style="--d:3" aria-label="Installation steps"><li>Tap the download button and save the APK file to your phone.</li><li>Open the file; if Android asks, allow installs from this source.</li><li>Install and open it. The app tells you when a new version is out.</li></ol>
+        <p class="rv" style="--d:1">Install it on your Android phone from Google Play, create your family circle and share the invite code. iPhone version coming soon. In Turkish and English.</p>
+        <div class="cta rv" style="--d:2"><a class="btn main mag" href="https://bilkil53.github.io/aile-ile-namaz/indir"><span class="ms" aria-hidden="true">android</span>Get it on Google Play</a><span class="btn soon" role="note"><svg class="msv" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M15.5 1h-8A2.5 2.5 0 0 0 5 3.5v17A2.5 2.5 0 0 0 7.5 23h8a2.5 2.5 0 0 0 2.5-2.5v-17A2.5 2.5 0 0 0 15.5 1zm-4 21a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm4.5-4H7V4h9v14z"/></svg>iPhone <span class="soon-tag">Coming soon</span></span></div>
+        <ol class="install rv" style="--d:3" aria-label="Installation steps"><li>Tap the download button to open Google Play.</li><li>Tap Install.</li><li>Open it and create your family circle. Google Play keeps it up to date.</li></ol>
       </div>
     </section>
   </main>
