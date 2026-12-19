@@ -9,9 +9,6 @@
     <img src="https://img.shields.io/badge/Android-Google%20Play'den%20%C4%B0ndir-0E5A4A?style=for-the-badge&logo=android&logoColor=white" alt="Google Play'den İndir" />
   </a>
   <img src="https://img.shields.io/badge/iPhone-Yak%C4%B1nda-6B7280?style=for-the-badge" alt="iPhone yakında" />
-  <a href="https://github.com/bilkil53/aile-ile-namaz/releases/latest">
-    <img src="https://img.shields.io/badge/Son%20S%C3%BCr%C3%BCm-Notlar%C4%B1%20G%C3%B6r-0E5A4A?style=for-the-badge&logo=github&logoColor=white" alt="Son Sürüm" />
-  </a>
   <img src="https://img.shields.io/badge/Flutter-Android-02569B?style=for-the-badge&logo=flutter&logoColor=white" alt="Flutter" />
   <img src="https://img.shields.io/badge/Supabase-PostgreSQL%20%2B%20RLS-3ECF8E?style=for-the-badge&logo=supabase&logoColor=white" alt="Supabase" />
   <img src="https://img.shields.io/badge/Vakitler-T.C.%20Diyanet%20Yöntemi-green?style=for-the-badge" alt="Diyanet" />
@@ -30,9 +27,8 @@
 2. **Yükle**'ye dokun. Telefonda bu sitenin eski APK kopyası varsa önce onu kaldır (Play sürümü eski APK'nın üstüne kurulmaz).
 3. Açılan **Hoş Geldiniz** penceresinde **Google ile Hızlı Giriş Yap**'a dokun ve telefondaki Gmail hesabını seç. İstersen **Giriş Yapmadan Devam Et** ile önce gezinebilirsin.
 
-**Güncellemeler:** Google Play sürümünü Google Play günceller. Daha önce bu siteden APK kurduysan o kopya GitHub'daki son sürümü kontrol etmeye devam eder.
+**Güncellemeler:** Google Play sürümünü Google Play günceller. Bu siteden kurulmuş eski APK artık güncellenmez; Play sürümüne geçmek için önce onu kaldır.
 
-**Sürüm:** **v1.0, v1.1, v1.2 …** (etiket `v1.N`) — her yayında bir artar (yayın başlığında tarih ve saat de yazar). Android'in güncellemeyi tanıdığı derleme numarası = N + 1.
 
 ---
 
@@ -78,12 +74,12 @@
 * **Kaza ilerlemesi.**
 * **Manevi rozetler:** Sabah Namazı Muhafızı, 5'te 5 Sadakati, Namaz Serisi (7 / 30 / 100 / 365 gün), Sabah Serisi (7 / 21 / 40 gün), Yatsı Nöbetçisi, Cuma Sadığı, İstikrar Yıldızı, Yeniden Başlangıç, Kaza Avcısı (10 / 100 / 500 / 1000), Borçsuz Kul.
 * **Mübarek gün rozetleri** (Diyanet takvimine göre, yalnızca o dönem gelince görünür): Ramazan Rozeti, Kandil Gecesi, Bayram Sabahı, Üç Aylar Yolcusu.
-* Seviyeli rozetlerde **Bronz / Gümüş / Altın / Elmas** etiketi; kazanılmayanlar soluk, altında ilerleme çubuğu. Yeni rozet kazanınca tebrik bildirimi. Rozetler son 400 günün kişisel kayıtlarından hesaplanır (`lib/karne_badges.dart`).
+* Seviyeli rozetlerde **Bronz / Gümüş / Altın / Elmas** etiketi; kazanılmayanlar soluk, altında ilerleme çubuğu. Yeni rozet kazanınca tebrik bildirimi. Rozetler son 400 günün kişisel kayıtlarından hesaplanır.
 
 ### 5. 🔔 Bildirimler
 * Her vakitten **11 dakika önce** hatırlatma; vakte özel hadis / ayet / dua ile. Hatırlatmalar **10 gün ileri** kurulur (uygulama 10 gün açılmasa da gelir); internet gerektirmez.
 * **Cuma:** "Cuma Namazı 🕌" kartı ve "Hayırlı Cumalar!" hatırlatması.
-* **Cuma uyarısı (erkeklere özel):** Peş peşe 3 Cuma, Cuma (Öğle) namazı "Kılmadı" işaretlenirse kişinin kendisine hadisli bir hatırlatma gelir; zincir sürdükçe her Cuma tekrar eder, metin sırayla değişir (Ebû Dâvûd/Tirmizî, Müslim). Aileye gitmez; boş, muaf ya da kılındı işaretli bir Cuma zinciri bozar (`lib/cuma_reminder.dart`).
+* **Cuma uyarısı (erkeklere özel):** Peş peşe 3 Cuma, Cuma (Öğle) namazı "Kılmadı" işaretlenirse kişinin kendisine hadisli bir hatırlatma gelir; zincir sürdükçe her Cuma tekrar eder, metin sırayla değişir (Ebû Dâvûd/Tirmizî, Müslim). Aileye gitmez; boş, muaf ya da kılındı işaretli bir Cuma zinciri bozar.
 * **Mübarek günler:** Regaib, Miraç, Berat ve Mevlid kandilleri, Kadir Gecesi, Üç Ayların ve Ramazan'ın başlangıcı, arefeler, Ramazan ve Kurban bayramları, Hicri Yılbaşı ve Aşure için **1 gün kala akşam 19:00**'da, o günün anlamını anlatan açıklamalı bildirim. Tarihler **Diyanet hicri takviminden** alınır ve her yıl kendiliğinden ilerler.
 * **Tam zamanında:** "Alarm ve hatırlatıcılar" izniyle dakikası dakikasına (izin yoksa Ayarlar'da uyarı ve İzin ver düğmesi).
 * **Bildirim izinleri ekranı** (Ayarlar → Bildirimler → "Bildirim izinlerini kontrol et"; girişten sonra eksik varsa bir kez kendiliğinden açılır): bildirim izni, kesin alarm ve **pil tasarrufu muafiyeti** ✅/❌ ve tek dokunuşla ilgili Android ayarı; Samsung "Uyku moduna alınan uygulamalar" notu; **Test bildirimi gönder**; son bildirim / aile gönderim hatası.
@@ -117,9 +113,7 @@
 * Giriş yapınca gezinti sırasında yapılan hiçbir şey hesaba aktarılmaz (aktarılacak kayıt zaten yoktur).
 
 ### 9. 📲 Güncelleme ve görünüm
-* **Uygulama simgesi:** yeşil zeminde altın minare, hilal ve E harfi (Android uyarlanabilir simge: `android-config/res`).
-* Güncelleme tek APK'yı (arm64, yaklaşık 10 MB) uygulama içinde indirir; kurulum ekranı ayrı açılır ve uygulama tek pencerede kalır.
-* İndirilen APK, GitHub'ın yayınladığı **SHA-256** değeriyle karşılaştırılır. Değer okunamazsa veya uymazsa dosya silinir ve **kurulmaz** (tarayıcıdan indirmeye de geçilmez). Android de güncellemeyi yalnızca aynı imza anahtarıyla imzalanmışsa kurar.
+* **Uygulama simgesi:** yeşil zeminde altın minare, hilal ve E harfi.
 * Telefonun büyük yazı ayarı uygulamayı büyütmez; ekranlar ve pencereler taşmaz.
 
 ---
@@ -150,12 +144,6 @@
 | Hata kayıtları | Anonim; uygulama okuyamaz, sadece yazabilir; 30 gün sonra silinir |
 
 📄 [Gizlilik Politikası](https://bilkil53.github.io/aile-ile-namaz/privacy.html) · 🗑 [Hesap silme](https://bilkil53.github.io/aile-ile-namaz/delete-account.html) · 🏪 [Play Store rehberi](docs/PLAY_STORE.md)
-
----
-
-## 🛠️ Teknik bilgi
-
-Mimari, veritabanı, derleme ve geliştirici notları: [`docs/TEKNIK.md`](docs/TEKNIK.md).
 
 ---
 
