@@ -20,7 +20,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <!--
   Tek indirme adresi: WhatsApp'ta, sitede ve basılı QR'da paylaşılan kısa bağlantı budur.
-  Google Play sayfasına gönderir; basılı QR değişmeden Play'e açılır.
+  Google Play düğmesi gösterir; Play kullanıcı dokununca açılır (kendiliğinden yönlendirme yok, 21 Aralık 2026).
 -->
 <style>
   :root { --bg: #074336; --card: #0b5444; --text: #ffffff; --muted: #cfe3dc; --accent: #86efac; --accent-text: #053127; }
@@ -43,16 +43,12 @@
   <h1>Aile İle Namaz</h1>
   <p>Namazını işaretle, ailen anında görsün. Ücretsiz Android uygulaması; iPhone sürümü yakında.</p>
   <a class="btn" id="dl" href="https://play.google.com/store/apps/details?id=com.bilkil53.aile_ile_namaz"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17.6 9.48l1.84-3.18a.4.4 0 0 0-.7-.4l-1.87 3.23a11.4 11.4 0 0 0-9.74 0L5.26 5.9a.4.4 0 0 0-.7.4L6.4 9.48A10.8 10.8 0 0 0 1 18h22a10.8 10.8 0 0 0-5.4-8.52zM7 15.25a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5zm10 0a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5z"/></svg>Android · Google Play'den indir</a>
-  <p class="note">Google Play kendiliğinden açılmazsa düğmeye dokunun.</p>
+  <p class="note">Google Play'i açmak için düğmeye dokunun.</p>
   <p class="soon" role="note"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M15.5 1h-8A2.5 2.5 0 0 0 5 3.5v17A2.5 2.5 0 0 0 7.5 23h8a2.5 2.5 0 0 0 2.5-2.5v-17A2.5 2.5 0 0 0 15.5 1zm-4 21a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm4.5-4H7V4h9v14z"/></svg>iPhone sürümü yakında</p>
   <p class="note"><a class="link" href="./">Uygulama hakkında</a> · <a class="link" href="privacy.html">Gizlilik</a></p>
   <div class="en" lang="en">
     <p><b>English:</b> Android: get it on <a class="link" href="https://play.google.com/store/apps/details?id=com.bilkil53.aile_ile_namaz">Google Play</a>. The iPhone version is coming soon. <a class="link" href="index-en.html">About the app</a></p>
   </div>
 </main>
-<script>
-  // Android'de Google Play sayfası kendiliğinden açılır; geri tuşu bu sayfaya dönmez.
-  if (/Android/i.test(navigator.userAgent)) setTimeout(function () { location.replace(document.getElementById('dl').href); }, 800);
-</script>
 </body>
 </html>
